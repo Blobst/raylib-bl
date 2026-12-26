@@ -1,0 +1,12 @@
+--- a/src/rmodels.c
++++ b/src/rmodels.c
+@@ -1277,6 +1277,9 @@
+ // Upload vertex data into a VAO (if supported) and VBO
+ void UploadMesh(Mesh *mesh, bool dynamic)
+ {
++    // raylib-bl: defer automatic uploads during guarded CPU generation.
++    if (rlb_image_active()) return;
++
+     if (mesh->vaoId > 0)
+     {
+         // Check if mesh has already been loaded in GPU

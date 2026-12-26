@@ -1,0 +1,169 @@
+namespace tools
+
+priv const COMPAT: str = "native/compat/6.2"
+priv struct Patch { path: str, scope: str, size: u64 }
+priv struct Audit {
+    targets: Map<str, str>
+    hunks: u64 = 0
+    fixes: u64 = 0
+    hooks: u64 = 0
+}
+
+/// Matches the helper table one-to-one with the version's private C headers.
+priv fn check_helpers(intro: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, Rejected } {
+    let files = Set.new<str>()
+    for entry in std.sys.Fs.list(COMPAT)? {
+        if entry.name.ends_with(".inc") || entry.name.ends_with(".h") { let _ = files.insert(entry.name.clone()) }
+    }
+    let count = files.len()
+    for row in intro.lines() {
+        if !row.starts_with("| [") { continue }
+        let cells = row.split("|")
+        require(cells.len() == 5 && !cells[2].trim().is_empty() && !cells[3].trim().is_empty(), "Incomplete helper: $row")?
+        let name = split_field(split_field(cells[1], "[")?.after, "]")?.before
+        require(cells[1].trim() == "[$name]($name)" && files.remove(name), "Unexpected helper: $name")?
+    }
+    require(count > 0, "No compatibility helpers found")?
+    for name in files.items_view() { fail Rejected { message: "Unreviewed helper: $name" } }
+    count
+}
+
+/// Records pristine hunk coordinates and rejects ambiguous source basenames.
+priv fn coordinates(text: str, mut audit: Audit) -> Set<str> fails { Rejected } {
+    let source = ""
+    let keys = Set.new<str>()
+    for line in text.lines() {
+        if line.starts_with("+++ b/src/") {
+            let target = split_field(line, "+++ b/")?.after
+            source = std.path.file_name(target) ?? fail Rejected { message: "Bad target: $line" }
+            if audit.targets.lookup(source) is .Some(old) {
+                require(old == target, "Ambiguous source: $source")?
+            } else { audit.targets.insert(source.clone(), move target) }
+        }
+        if line.starts_with("@@ ") {
+            let span = split_field(split_field(line, "@@ -")?.after, " +")?
+            let first = span.before.split(",")[0]
+            let parsed: Option<u64> = try std.num.parse_u64(first)
+            require(!source.is_empty() && span.after.contains(" @@") && parsed.is_some(), "Bad hunk: $line")?
+            require(keys.insert("$source:$first"), "Repeated hunk: $source:$first")?
+        }
+    }
+    require(keys.len() > 0, "Patch without hunks")?
+    move keys
+}
+
+/// Identifies the inventory label for a patch's build scope.
+priv fn label(scope: str) -> str fails { Rejected } {
+    match scope {
+        "all" => "all", "memory" => "memory", "glfw" => "GLFW", "x11" => "X11",
+        "wayland" => "Wayland", "desktop" => "dual",
+        _ => fail Rejected { message: "Unexpected patch scope: $scope" },
+    }
+}
+
+/// Checks the fingerprint and removes each reviewed hunk exactly once.
+priv fn review(path: str, section: str, mut audit: Audit) -> Patch needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, Rejected } {
+    let name = std.text.strip_prefix(path, "$COMPAT/patches/") ?? fail Rejected { message: "Unlisted patch: $path" }
+    let scope = split_field(name, "/")?.before
+    let expected = label(scope)?
+    let text = std.sys.Fs.read_text(path)?
+    let digest = std.enc.hex_32(std.crypto.sha256(text))
+    let hash = digest[0..12]
+    require(section.starts_with("[$name](patches/$name) `$hash`\n"), "Review patch contents and order: $name ($hash)")?
+    let keys = coordinates(text, mut audit)?
+    let size = keys.len()
+    for row in section.lines() {
+        if !row.starts_with("|") || row.starts_with("|---") || row.starts_with("| Source:") { continue }
+        let cells = row.split("|")
+        require(cells.len() == 8 && cells[2].trim() == expected && !cells[5].trim().is_empty() && !cells[6].trim().is_empty(), "Incomplete review: $row")?
+        let kind = cells[3].trim()
+        let route = cells[4].trim()
+        require((kind == "fix" || kind == "contract") && (route == "patch" || route == "hook"), "Invalid classification: $row")?
+        let key = split_field(cells[1].trim(), ":")?
+        for number in key.after.split(",") {
+            require(keys.remove("${key.before}:$number"), "$name: stale or duplicate hunk ${key.before}:$number")?
+            if kind == "fix" { audit.fixes += 1 }
+            if route == "hook" { audit.hooks += 1 }
+        }
+    }
+    for key in keys.items_view() { fail Rejected { message: "$name: unreviewed hunk $key" } }
+    audit.hunks += size
+    Patch { path: std.sys.Fs.resolve(path)?, scope, size }
+}
+
+/// Applies a complete selection in a fresh directory and fingerprints the affected files.
+priv fn apply_series(archive: str, paths: Vec<str>, reverse: bool, audit: Audit) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, Rejected } {
+    let tree = std.r#test.TempDir.with_prefix("raylib-series")?
+    defer std.r#test.TempDir.close(move tree)?
+    extract(archive, tree.path())?
+    let args: Vec<str> = ["git", "apply", "--no-index", "--whitespace=error-all"]
+    for i in 0..paths.len() {
+        let index = if reverse { paths.len() - 1 - i } else { i }
+        args.push(paths[index].clone())
+    }
+    let _ = run_at(tree.path(), args)?
+    let results = Vec.new<str>()
+    for source in audit.targets.keys_view() {
+        let path = audit.targets.lookup(source) ?? fail Rejected { message: "Unknown target: $source" }
+        results.push(std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(tree.join(path)?)?)))
+    }
+    move results
+}
+
+/// Selects independently of Make so a missing scope in the build cannot silently pass.
+priv fn selected(backend: str, scope: str) -> bool {
+    if scope == "all" || backend == scope { return true }
+    if backend == "memory" || scope == "memory" { return false }
+    backend == "desktop" || scope == "glfw"
+}
+
+/// Validates the manifest, independent applicability, backend selection and order invariance.
+priv fn check_patches(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, Rejected } {
+    let pin = args[2]
+    let sections = std.sys.Fs.read_text("$COMPAT/README.md")?.split("\n## ")
+    let files = Vec.new<str>()
+    let tree = std.fs_ops.walk_dir_report("native")?
+    require(tree.skipped.is_empty(), "Could not read all native directories")?
+    for entry in tree.entries {
+        if entry.path.ends_with(".patch") { files.push(entry.path.clone()) }
+    }
+    require(!files.is_empty(), "No native patches found")?
+    files.sort()
+    require(sections.len() == files.len() + 1 && sections[0].contains("Pin: `$pin`"), "Check pin and ${files.len()} patches")?
+    let helpers = check_helpers(sections[0])?
+    let audit = Audit { targets: Map.new() }
+    let patches = Vec.new<Patch>()
+    for i in 0..files.len() { patches.push(review(files[i], sections[i + 1], mut audit)?) }
+    let root = std.r#test.TempDir.with_prefix("raylib-pin")?
+    defer std.r#test.TempDir.close(move root)?
+    let archive = root.join("src.tar")?
+    let _ = run(["git", "-C", args[1].clone(), "archive", "--output=$archive", pin.clone(), "src"])?
+    extract(archive, root.path())?
+    for patch in patches {
+        let _ = run_at(root.path(), ["git", "apply", "--no-index", "--whitespace=error-all", "--check", patch.path.clone()])?
+    }
+    report("$helpers private helpers; ${patches.len()} independent patches on ${audit.targets.len()} files; ${audit.hunks} hunks reviewed\n")?
+    let pos = 3u64
+    for backend in ["memory", "x11", "wayland", "desktop"] {
+        require(pos < args.len() && args[pos] == backend, "Check patch list for $backend")?
+        pos += 1
+        let paths = Vec.new<str>()
+        let total = 0u64
+        for patch in patches {
+            if !selected(backend, patch.scope) { continue }
+            require(pos < args.len() && std.sys.Fs.resolve(args[pos])? == patch.path, "$backend: expected ${patch.path}")?
+            paths.push(patch.path.clone())
+            total += patch.size
+            pos += 1
+        }
+        let forward = apply_series(archive, paths, false, audit)?
+        let backward = apply_series(archive, paths, true, audit)?
+        require(forward == backward, "$backend: patch order affects output")?
+        report("$backend: ${paths.len()} patches, $total hunks, same result in reverse\n")?
+    }
+    require(pos == args.len(), "Unexpected additional native patches")?
+    report("${audit.fixes} fix, ${audit.hunks - audit.fixes} contract\n${audit.hunks - audit.hooks} patch, ${audit.hooks} hook\n")?
+}

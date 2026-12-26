@@ -1,0 +1,161 @@
+namespace examples.audio_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 38 }
+priv const PANEL: raylib.Color = raylib.Color { r: 27, g: 39, b: 61 }
+priv const SLOT: raylib.Color = raylib.Color { r: 53, g: 72, b: 100 }
+priv const FAINT: raylib.Color = raylib.Color { r: 165, g: 186, b: 217 }
+priv const MINT: raylib.Color = raylib.Color { r: 95, g: 234, b: 202 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 145, b: 110 }
+priv const PAPER: raylib.Color = raylib.Color { r: 243, g: 233, b: 211 }
+
+/// Keeps the no-file demo entirely on the null device. No audio asset is required.
+priv fn track(device: raylib.AudioDevice, path: str) -> raylib.Music from { device }
+    needs { raylib.Audio, std.sys.Fs } fails { raylib.AudioError, std.sys.IoError } {
+    if path.len() != 0 { return device.load_music(path)? }
+    let silence = raylib.Wave.from_samples(8000, 1, Vec.filled(96000, 0.0f32))?
+    defer raylib.Wave.close(move silence)
+    device.music(silence.encode_wav()?)?
+}
+
+/// Draws a tape spool with six cutouts rotating around its hub.
+priv fn reel(frame: raylib.Frame, x: f32, fill: f32, angle: f32) needs { raylib.Graphics } {
+    let center = raylib.Vector2 { x, y: 236.0 }
+    frame.draw_circle(center, 38.0 + fill * 28.0, INK)
+    frame.draw_circle(center, 30.0, PAPER)
+    frame.draw_circle(center, 19.0, INK)
+    for i in 0i32..6 {
+        let turn = angle + i.to_f32() * 60.0
+        frame.draw_ring(center, 12.0, 20.0, raylib.Arc { start_angle: turn, end_angle: turn + 22.0 }, PAPER)
+    }
+}
+
+/// Moves the visible tape between the two reels in proportion to the stream position.
+priv fn cassette(frame: raylib.Frame, fraction: f32, seconds: f32, silent: bool)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    let shell = raylib.Rectangle { x: 32.0, y: 80.0, width: 508.0, height: 316.0 }
+    frame.draw_rounded_rectangle(shell, 0.1, 8, SLOT)
+    let label = raylib.Rectangle { x: 56.0, y: 104.0, width: 460.0, height: 214.0 }
+    frame.draw_rounded_rectangle(label, 0.08, 8, PAPER)
+    frame.draw_text("A", 80, 116, 32, INK)?
+    frame.draw_text(if silent { "Silent demo" } else { "Local file" }, 126, 122, 22, INK)?
+    frame.draw_text("STEREO", 402, 122, 20, INK)?
+    frame.draw_rectangle_at(56, 164, 460, 48, PEACH)
+    frame.draw_rectangle_at(56, 212, 460, 48, raylib.GOLD)
+    frame.draw_rectangle_at(56, 260, 460, 46, MINT)
+    frame.draw_rectangle_at(160, 180, 252, 112, PANEL)
+    frame.draw_circle_at(160, 236, 56.0, PANEL)
+    frame.draw_circle_at(412, 236, 56.0, PANEL)
+    frame.draw_rectangle_at(234, 216, 104, 40, SLOT)
+    for i in 0i32..8 { frame.draw_rectangle_at(242 + i * 12, 216, 2, if i % 2 == 0 { 12 } else { 7 }, FAINT) }
+    let angle = (seconds - (seconds / 2.0).to_i32().to_f32() * 2.0) * 180.0
+    reel(frame, 160.0, 1.0 - fraction, angle)
+    reel(frame, 412.0, fraction, angle)
+    let base = raylib.Rectangle { x: 132.0, y: 338.0, width: 308.0, height: 78.0 }
+    frame.draw_rounded_rectangle(base, 0.6, 8, PANEL)
+    frame.draw_rectangle_at(132, 396, 308, 20, INK)
+    for x in [166i32, 406] { frame.draw_circle_at(x, 370, 11.0, INK) }
+    for x in [218i32, 342] { frame.draw_rectangle_at(x, 360, 12, 20, INK) }
+    for x in [48i32, 524] {
+        for y in [96i32, 380] {
+            frame.draw_circle_at(x, y, 6.0, INK)
+            frame.draw_rectangle_at(x - 3, y - 1, 6, 2, FAINT)
+        }
+    }
+}
+
+/// Draws a pre-master stereo peak strip. Orange segments mark levels near clipping.
+priv fn strip(frame: raylib.Frame, y: i32, peak: f32) needs { raylib.Graphics } {
+    for i in 0i32..20 {
+        let lit = peak > i.to_f32() * 0.05
+        let color = if i >= 17 { PEACH } else { MINT }
+        frame.draw_rectangle_at(622 + i * 11, y, 8, 20, if lit { color } else { SLOT })
+    }
+}
+
+/// Shows the meter, current playback controls and elapsed time.
+priv fn panel(frame: raylib.Frame, seconds: f32, duration: f32, paused: bool, silent: bool,
+              volume: i32, pan: i32, mono: bool, peaks: raylib.StereoPeaks)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    frame.clear(INK)
+    frame.draw_text("Audio lab", 32, 22, 36, raylib.WHITE)?
+    frame.draw_text(if silent { "Null output" } else { "Device output" }, 492, 30, 20, FAINT)?
+    frame.draw_circle_at(734, 40, 7.0, if paused { PEACH } else { MINT })
+    frame.draw_text(if paused { "Paused" } else { "Playing" }, 754, 28, 24, raylib.WHITE)?
+    let fraction = std.num.clamp(seconds / duration, 0.0, 1.0)
+    cassette(frame, fraction, seconds, silent)?
+    frame.draw_rectangle_at(568, 80, 296, 316, PANEL)
+    frame.draw_text("Peak", 592, 104, 22, FAINT)?
+    frame.draw_text(if mono { "Mono" } else { "Stereo" }, 746, 104, 22, MINT)?
+    frame.draw_text("L", 592, 148, 20, raylib.WHITE)?
+    frame.draw_text("R", 592, 182, 20, raylib.WHITE)?
+    strip(frame, 148, peaks.left)
+    strip(frame, 182, peaks.right)
+    frame.draw_text("Volume", 592, 234, 20, FAINT)?
+    frame.draw_text("${volume}%", 774, 234, 20, raylib.WHITE)?
+    frame.draw_rectangle_at(592, 272, 248, 8, SLOT)
+    frame.draw_rectangle_at(592, 272, volume * 248 / 100, 8, MINT)
+    frame.draw_text("Pan", 592, 312, 20, FAINT)?
+    frame.draw_text(if pan == 0 { "Center" } else { "${pan}%" }, 762, 312, 20, raylib.WHITE)?
+    frame.draw_rectangle_at(592, 352, 248, 8, SLOT)
+    frame.draw_circle_at(716 + pan * 116 / 100, 356, 9.0, PEACH)
+    frame.draw_rectangle_at(32, 434, 636, 6, SLOT)
+    let played = (636.0 * fraction).to_i32()
+    frame.draw_rectangle_at(32, 434, played, 6, MINT)
+    frame.draw_circle_at(32 + played, 437, 9.0, raylib.WHITE)
+    frame.draw_text("${seconds.to_i32()} / ${duration.to_i32()} s", 704, 426, 20, raylib.WHITE)?
+    frame.draw_text("Space  Play / pause", 32, 486, 20, MINT)?
+    frame.draw_text("Click  Seek", 284, 486, 20, PEACH)?
+    frame.draw_text("Arrows  Pan / volume", 458, 486, 20, FAINT)?
+    frame.draw_text("M  Mono", 762, 486, 20, raylib.WHITE)?
+}
+
+/// Runs a silent demonstration with no arguments. Pass a trusted local file to enable playback.
+pub fn main() fails { raylib.Window.OpenError, raylib.AudioError, std.sys.IoError, std.Malformed,
+                      raylib.Frame.TextError, raylib.Frame.ScreenshotError } {
+    provide { raylib.Desktop, raylib.Audio, std.sys.Host } {
+        let path = std.sys.Env.arg(0) ?? ""
+        let silent = path.len() == 0
+        let device = if silent { raylib.AudioDevice.open_silent()? } else { raylib.AudioDevice.open()? }
+        defer raylib.AudioDevice.close(move device)
+        let music = track(device, path)?
+        defer raylib.Music.close(move music)
+        let window = raylib.Window.open(896, 544, "raylib • audio lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let duration = music.duration()
+        let volume = 50i32
+        let pan = 0i32
+        let mono = false
+        let paused = !silent
+        device.set_meter_enabled(true)?
+        music.set_volume(0.5)?
+        music.play()
+        if paused { music.pause() }
+        while !window.should_close() {
+            if window.is_key_pressed(.Space) {
+                paused = !paused
+                if paused { music.pause() } else { music.resume() }
+            }
+            if window.is_key_pressed(.M) { mono = !mono; music.set_mono(mono)? }
+            let up = window.is_key_pressed(.Up)
+            let left = window.is_key_pressed(.Left)
+            if up || window.is_key_pressed(.Down) {
+                volume = std.num.clamp(volume + if up { 5 } else { -5 }, 0, 100)
+                music.set_volume(volume.to_f32() / 100.0)?
+            }
+            if left || window.is_key_pressed(.Right) {
+                pan = std.num.clamp(pan + if left { -10 } else { 10 }, -100, 100)
+                music.set_pan(pan.to_f32() / 100.0)?
+            }
+            let mouse = window.mouse_position()
+            if window.is_mouse_button_pressed(.Left) && mouse.y >= 420.0 && mouse.y <= 454.0 &&
+               mouse.x >= 32.0 && mouse.x < 668.0 {
+                music.seek((mouse.x - 32.0) / 636.0 * duration)?
+            }
+            music.update()?
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            panel(frame, music.position(), duration, paused, silent, volume, pan, mono, device.take_peaks())?
+        }
+    }
+}

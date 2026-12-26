@@ -1,0 +1,227 @@
+RLB_MAKEFILE := $(lastword $(MAKEFILE_LIST))
+NATIVE_DIR := $(dir $(RLB_MAKEFILE))native
+RAYLIB_REPO ?= ../raylib
+RAYLIB_COMMIT := 02566453880e06bec97f5b8160fa6fe1e98397ca
+PRISTINE := .native/upstream/$(RAYLIB_COMMIT)
+COMPAT := $(NATIVE_DIR)/compat/6.2
+FIXES_all := audio-buffer audio-device audio-playback audio-start defer-upload gif glyph-atlas half-float \
+             image-blit image-lines interpolation mesh-export mesh-vbo miniaudio-u8 mixer music-position \
+             music-refill music-seek music-stream n-patch par-thread par-weld pcm-padding resize-nearest \
+             screen-readback stbi-thread text-raster wave-memory
+FIXES_desktop := window-scale
+FIXES_glfw := cursor-allocation gamepad gestures glfw-gamepad instances monitor-modes samplers shader-stages \
+              texture-readback title window-scale
+FIXES_memory := polygon renderer-init rlsw-log rlsw-pool rlsw-scissor rlsw-textures
+FIXES_wayland := clipboard drop-transfer fullscreen glfw-window monitor-output placement pointer-lock \
+                 window-scale
+FIXES_x11 := clipboard-close drop-transfer window-allocation window-scale
+SCOPES_memory := all memory
+SCOPES_x11 := all glfw x11
+SCOPES_wayland := all glfw wayland
+SCOPES_desktop := all desktop glfw wayland x11
+patches = $(foreach scope,$(SCOPES_$(1)),$(addprefix $(COMPAT)/patches/$(scope)/,$(addsuffix .patch,$(FIXES_$(scope)))))
+BACKEND ?= x11
+ifneq ($(and $(filter x11 wayland desktop memory,$(BACKEND)),$(words $(BACKEND))),1)
+$(error Set BACKEND to x11, wayland, desktop or memory)
+endif
+PATCHES := $(call patches,$(BACKEND))
+EFFECTIVE := .native/effective/$(BACKEND)
+SRC := $(EFFECTIVE)/src
+BUILD := .native/build/$(BACKEND)
+MODULES := bridge.o shapes.o views.o color.o pixels.o images.o image_draw.o textures.o rshapes.o rtextures.o rtext.o raudio.o rmodels.o spatial.o
+CPPFLAGS += -I$(abspath $(SRC)) -DSUPPORT_MODULE_RAUDIO=1 -DSUPPORT_MODULE_RMODELS=1 -DSUPPORT_CLIPBOARD_IMAGE=0
+CFLAGS ?= -O2
+CFLAGS += -std=gnu11 -fno-strict-aliasing -fPIC
+
+ifeq ($(BACKEND),memory)
+CPPFLAGS += -DPLATFORM_MEMORY -DGRAPHICS_API_OPENGL_SOFTWARE -DRLSW_FRAMEBUFFER_OUTPUT_BGRA=0 \
+            -DSUPPORT_CUSTOM_FRAME_CONTROL=1 -DSUPPORT_SCREEN_CAPTURE=0
+else
+MODULES += rglfw.o
+CPPFLAGS += -I$(SRC)/external/glfw/include -DPLATFORM_DESKTOP -DGRAPHICS_API_OPENGL_33
+ifneq ($(filter x11 desktop,$(BACKEND)),)
+CPPFLAGS += -D_GLFW_X11
+endif
+ifneq ($(filter wayland desktop,$(BACKEND)),)
+WAYLAND_SCANNER ?= wayland-scanner
+WAYLAND_CFLAGS ?= $(shell pkg-config --cflags wayland-client xkbcommon 2>/dev/null)
+PROTOCOLS := $(BUILD)/wayland
+CPPFLAGS += -D_GLFW_WAYLAND -I$(PROTOCOLS) $(WAYLAND_CFLAGS)
+endif
+endif
+OBJECTS := $(addprefix $(BUILD)/,$(MODULES))
+
+BENCH_DIR := .native/benchmarks
+BENCH_CC ?= clang
+ifneq ($(word 2,$(filter 1,$(DRAWING) $(SPLINES) $(COLORS))),)
+$(error Select only one of DRAWING=1, SPLINES=1 or COLORS=1)
+endif
+ifeq ($(DRAWING),1)
+ifeq ($(BACKEND),memory)
+$(error DRAWING=1 requires a GLFW backend with an OpenGL render batch)
+endif
+BENCH_DIR := .native/benchmarks/drawing
+BENCH_SOURCE := benchmarks/drawing/main.c
+BENCH_ENTRY := drawbench.main
+BENCH_EXTRA := .native/librlb_batch.a
+BENCH_FLAGS := --drawing
+else ifeq ($(SPLINES),1)
+BENCH_DIR := .native/benchmarks/splines
+BENCH_SOURCE := benchmarks/splines.c
+BENCH_ENTRY := benchmarks.splines.main
+BENCH_FLAGS := --splines
+else ifeq ($(COLORS),1)
+BENCH_DIR := .native/benchmarks/colors
+BENCH_SOURCE := benchmarks/colors.c
+BENCH_ENTRY := benchmarks.colors.main
+BENCH_FLAGS := --colors
+else
+BENCH_SOURCE := benchmarks/collision.c
+BENCH_ENTRY := benchmarks.main
+endif
+BENCH_LIBS := $(BENCH_EXTRA) $(BUILD)/libraylib_bl.a -lm -ldl -lpthread
+export PATH := $(PATH):$(HOME)/.blood/bin
+
+.PHONY: all native check check-api update-api check-patches test test-compiler test-consumers release-preview stress examples bench clean
+all: check test examples
+native: $(BUILD)/libraylib_bl.a
+	@ln -f $< .native/libraylib_bl.a
+
+$(PRISTINE)/.extracted:
+	@mkdir -p .native/upstream
+	@set -eu; tmp=$$(mktemp -d .native/upstream/tmp.XXXXXXXX); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	git -C "$(RAYLIB_REPO)" archive $(RAYLIB_COMMIT) src > "$$tmp/source.tar"; \
+	tar -xf "$$tmp/source.tar" -C "$$tmp"; rm "$$tmp/source.tar"; \
+	touch "$$tmp/.extracted"; rm -rf $(PRISTINE); mv "$$tmp" $(PRISTINE)
+
+.PHONY: FORCE
+FORCE:
+
+$(EFFECTIVE)/.series: $(PRISTINE)/.extracted $(PATCHES) FORCE
+	@mkdir -p .native/effective
+	@set -eu; tmp=$$(mktemp -d .native/effective/tmp.XXXXXXXX); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	{ echo $(RAYLIB_COMMIT); sha256sum $(PATCHES); } > "$$tmp/.series"; \
+	if test $@ -nt $< && cmp -s "$$tmp/.series" $@; then exit 0; fi; \
+	cp -R $(PRISTINE)/src "$$tmp/src"; \
+	git apply --no-index --whitespace=error-all --directory="$$tmp" $(PATCHES); \
+	rm -rf $(EFFECTIVE); mv "$$tmp" $(EFFECTIVE)
+
+ifdef PROTOCOLS
+$(PROTOCOLS)/.generated: $(EFFECTIVE)/.series $(RLB_MAKEFILE)
+	@command -v $(WAYLAND_SCANNER) >/dev/null || { echo 'Install wayland-scanner and the Wayland and xkbcommon development headers.' >&2; exit 1; }
+	@mkdir -p $(@D)
+	@set -e; for xml in $(SRC)/external/glfw/deps/wayland/*.xml; do \
+		name=$${xml##*/}; base=$(@D)/$${name%.xml}-client-protocol; \
+		$(WAYLAND_SCANNER) client-header "$$xml" "$$base.h"; \
+		$(WAYLAND_SCANNER) private-code "$$xml" "$$base-code.h"; \
+	done
+	@touch $@
+endif
+
+$(OBJECTS): SOURCE = $(filter %.c,$^)
+$(BUILD)/rshapes.o: SOURCE = $(SRC)/rshapes.c
+ifeq ($(BACKEND),memory)
+$(BUILD)/bridge.o: $(COMPAT)/readback.inc
+else
+$(BUILD)/bridge.o: $(COMPAT)/cursor.inc
+$(BUILD)/textures.o: $(COMPAT)/cubemap.h
+$(BUILD)/rmodels.o: $(COMPAT)/instances.inc
+endif
+$(BUILD)/bridge.o: $(addprefix $(NATIVE_DIR)/,bridge.c textures.h fonts.h window.h window.inc shaders.inc replay.inc)
+$(BUILD)/textures.o: $(addprefix $(NATIVE_DIR)/,textures.c textures.h images.h)
+$(BUILD)/shapes.o: $(addprefix $(NATIVE_DIR)/,shapes.c shapes.h)
+$(BUILD)/views.o: $(addprefix $(NATIVE_DIR)/,views.c views.h)
+$(BUILD)/spatial.o: $(COMPAT)/ray_box.h $(addprefix $(NATIVE_DIR)/,spatial.c spatial.h)
+$(BUILD)/rmodels.o: $(COMPAT)/skinning.inc $(addprefix $(NATIVE_DIR)/,mesh_module.c gltf.inc animation.inc materials.inc images.h textures.h spatial.h)
+$(BUILD)/rmodels.o: CPPFLAGS += -DSUPPORT_FILEFORMAT_OBJ=0 -DSUPPORT_FILEFORMAT_MTL=0 -DSUPPORT_FILEFORMAT_IQM=0 \
+                               -DSUPPORT_FILEFORMAT_GLTF=0 -DSUPPORT_FILEFORMAT_VOX=0 -DSUPPORT_FILEFORMAT_M3D=0
+$(BUILD)/color.o: $(addprefix $(NATIVE_DIR)/,color.c color.h)
+$(BUILD)/pixels.o: $(NATIVE_DIR)/pixels.c
+$(BUILD)/rglfw.o: $(addprefix $(NATIVE_DIR)/,glfw.c window.h)
+ifdef PROTOCOLS
+$(BUILD)/rglfw.o: $(PROTOCOLS)/.generated
+endif
+$(BUILD)/raudio.o: $(COMPAT)/wave.inc $(addprefix $(NATIVE_DIR)/,audio.c exports.h)
+$(BUILD)/rtext.o: $(COMPAT)/bitmap.inc $(COMPAT)/text.inc $(addprefix $(NATIVE_DIR)/,font_module.c images.h fonts.h)
+$(BUILD)/rtextures.o: $(addprefix $(NATIVE_DIR)/,image_module.c fonts.h images.h spatial.h exports.h)
+$(BUILD)/images.o: $(COMPAT)/alpha.h $(addprefix $(NATIVE_DIR)/,images.c images.h)
+$(BUILD)/image_draw.o: $(addprefix $(NATIVE_DIR)/,image_draw.c fonts.h images.h)
+$(OBJECTS): $(EFFECTIVE)/.series $(RLB_MAKEFILE)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $(SOURCE) -o $@
+
+$(BUILD)/libraylib_bl.a: $(OBJECTS)
+	$(AR) rcs $@ $^
+
+check: native
+	blood check
+	blood lint
+check-api: native
+	blood run tools.main -- api
+update-api: native
+	blood run tools.main -- api --update
+check-patches:
+	blood run tools.main -- patches "$(RAYLIB_REPO)" $(RAYLIB_COMMIT) $(foreach b,memory x11 wayland desktop,$(b) $(call patches,$(b)))
+test: native
+	blood test
+test-compiler test-consumers release-preview: private export BLOOD_TOOLCHAIN ?= $(shell sed -n 's/^    toolchain: "\([0-9.]*\)"$$/\1/p' workspace.blood)
+test-compiler:
+	sh tests/compiler/run.sh
+test-consumers:
+	blood run tools.main -- consumers "$(RAYLIB_REPO)"
+release-preview: check-api
+	blood run tools.main -- release "$(RAYLIB_REPO)"
+.native/stress-limits: stress/limits.c
+	@mkdir -p $(@D)
+	$(CC) -std=c11 $< -o $@
+stress: native .native/stress-limits
+	blood build stress.main --release -o .native/asset-stress
+	blood run stress.runner.main
+examples: native
+	blood build examples.image_lab.main -o .native/image-lab
+ifeq ($(BACKEND),memory)
+	blood build examples.framebuffer.main -o .native/framebuffer
+else
+	blood build examples.basic_window.main -o .native/basic-window
+	blood build examples.input_keys.main -o .native/input-keys
+	blood build examples.collision_lab.main -o .native/collision-lab
+	blood build examples.camera_lab.main -o .native/camera-lab
+	blood build examples.pointer_lab.main -o .native/pointer-lab
+	blood build examples.spline_lab.main -o .native/spline-lab
+	blood build examples.color_lab.main -o .native/color-lab
+	blood build examples.sprite_lab.main -o .native/sprite-lab
+	blood build examples.font_lab.main -o .native/font-lab
+	blood build examples.window_lab.main -o .native/window-lab
+	blood build examples.gamepad_lab.main -o .native/gamepad-lab
+	blood build examples.audio_lab.main -o .native/audio-lab
+	blood build examples.shader_lab.main -o .native/shader-lab
+	blood build examples.picking_lab.main -o .native/picking-lab
+	blood build examples.mesh_lab.main -o .native/mesh-lab
+	blood build examples.material_lab.main -o .native/material-lab
+	blood build examples.model_lab.main -o .native/model-lab
+	blood build examples.animation_lab.main -o .native/animation-lab
+	blood build examples.replay_lab.main -o .native/replay-lab
+	blood build examples.text_input.main -o .native/text-input
+endif
+
+.native/librlb_batch.a: benchmarks/drawing/batch.c benchmarks/drawing/batch.h $(EFFECTIVE)/.series $(RLB_MAKEFILE)
+	@mkdir -p $(@D)
+	$(BENCH_CC) -O3 -std=gnu11 -I$(SRC) -DGRAPHICS_API_OPENGL_33 -c $< -o $(@D)/batch.o
+	$(AR) rcs $@ $(@D)/batch.o
+
+.native/bench-pin: benchmarks/pin.c
+	@mkdir -p $(@D)
+	$(CC) -std=c11 $< -o $@
+
+bench: native $(BENCH_EXTRA) .native/bench-pin
+	@mkdir -p $(BENCH_DIR)
+	$(BENCH_CC) -O3 -std=gnu11 -I$(SRC) -I$(NATIVE_DIR) $(BENCH_SOURCE) $(BENCH_LIBS) -o $(BENCH_DIR)/direct
+	$(BENCH_CC) -O3 -std=gnu11 -I$(SRC) -I$(NATIVE_DIR) -DUSE_ADAPTER $(BENCH_SOURCE) $(BENCH_LIBS) -o $(BENCH_DIR)/adapter
+	blood build $(BENCH_ENTRY) --release --opt 3 -o $(BENCH_DIR)/blood
+	blood build benchmarks.runner.main -o .native/bench-runner
+	.native/bench-pin .native/bench-runner $(BENCH_DIR) $(RAYLIB_COMMIT) $(BENCH_FLAGS)
+
+clean:
+	rm -rf .native

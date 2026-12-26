@@ -1,0 +1,123 @@
+namespace examples.color_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+priv const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+priv const PANEL: raylib.Color = raylib.Color { r: 32, g: 43, b: 66 }
+priv const START: raylib.Hsv = raylib.Hsv { hue: 192.0, saturation: 0.72, value: 0.94 }
+
+@derive(Copy)
+priv enum Drag { Field, Hue }
+
+/// Shows the opaque RGB part of a packed RGBA value as six hexadecimal digits.
+priv fn hex(color: raylib.Color) -> str needs { raylib.ColorMath } fails { std.Malformed } {
+    let value = color.to_hex()
+    let text = std.bytes.Bytes.with_capacity(7)
+    text.push_byte(35)
+    for i in 0..6 {
+        let digit = (value >> (28u32 - 4 * i.to_u32())) & 15
+        text.push_byte("0123456789ABCDEF".byte(digit.to_u64()))
+    }
+    text.to_str()?
+}
+
+/// Round-trips a color through the selected pixel layout using a two-byte scratch buffer.
+priv fn stored(format: raylib.PixelFormat, color: raylib.Color) -> raylib.Color
+    needs { raylib.ColorMath } fails { raylib.PixelFormat.Error } {
+    let bytes = [0u8; 2]
+    format.write_pixel(mut bytes, color)?
+    format.read_pixel(bytes)?
+}
+
+/// Draws saturation from left to right, value from bottom to top and hue on the strip.
+priv fn picker(frame: raylib.Frame, hsv: raylib.Hsv)
+    needs { raylib.Graphics, raylib.ColorMath } fails { raylib.Color.Error } {
+    for i in 0..496 {
+        let t = i.to_f32() / 495.0
+        let top = raylib.Color.from_hsv(raylib.Hsv { hue: hsv.hue, saturation: t, value: 1.0 })?
+        let hue = raylib.Color.from_hsv(raylib.Hsv { hue: 360.0 * t, saturation: 1.0, value: 1.0 })?
+        let x = 32 + i.to_i32()
+        frame.draw_vertical_gradient(x, 80, 1, 304, top, raylib.BLACK)
+        frame.draw_rectangle_at(x, 408, 1, 32, hue)
+    }
+    let point = raylib.Vector2 { x: 32.0 + hsv.saturation * 495.0, y: 383.0 - hsv.value * 303.0 }
+    let circle = raylib.Arc { start_angle: 0.0, end_angle: 360.0 }
+    frame.draw_ring(point, 8.0, 14.0, circle, INK)
+    frame.draw_ring(point, 9.0, 12.0, circle, raylib.WHITE)
+    let x = 32 + (495.0 * hsv.hue / 360.0).to_i32()
+    frame.draw_rectangle_at(x - 5, 403, 11, 42, INK)
+    frame.draw_rectangle_at(x - 2, 405, 5, 38, raylib.WHITE)
+}
+
+/// Compares exact and stored colors, including the banding in a dark-to-light ramp.
+priv fn preview(frame: raylib.Frame, format: raylib.PixelFormat, color: raylib.Color)
+    needs { raylib.Graphics, raylib.Diagnostics, raylib.ColorMath }
+    fails { raylib.Frame.TextError, std.Malformed, raylib.Color.Error,
+            raylib.PixelFormat.Error, raylib.PixelFormat.SizeError } {
+    let decoded = stored(format, color)?
+    frame.draw_text("Original", 560, 80, 20, FAINT)?
+    frame.draw_text("Stored", 720, 80, 20, FAINT)?
+    frame.draw_rectangle_at(560, 116, 144, 128, color)
+    frame.draw_rectangle_at(720, 116, 144, 128, decoded)
+    frame.draw_text(hex(color)?, 560, 260, 20, raylib.WHITE)?
+    frame.draw_text(hex(decoded)?, 720, 260, 20, raylib.WHITE)?
+    for i in 0..304 {
+        let c = raylib.BLACK.lerp(color, i.to_f32() / 303.0)?
+        frame.draw_rectangle_at(560 + i.to_i32(), 312, 1, 32, c)
+        frame.draw_rectangle_at(560 + i.to_i32(), 352, 1, 32, stored(format, c)?)
+    }
+    let kib = format.data_size(256, 256)? / 1024
+    frame.draw_text("256 x 256", 560, 414, 20, FAINT)?
+    frame.draw_text("$kib KiB", 720, 414, 20, MINT)?
+}
+
+/// Picks a color in HSV and shows how each format changes the stored pixel.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.TextError, raylib.Frame.ScreenshotError,
+                      std.Malformed, raylib.Color.Error, raylib.PixelFormat.Error, raylib.PixelFormat.SizeError } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • color lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let formats = [raylib.PixelFormat.Rgb565, .Rgba4444, .Grayscale]
+        let labels = ["1  RGB565", "2  RGBA4444", "3  Gray"]
+        let choice = 1u64
+        let hsv = START
+        let dragging: Option<Drag> = .None
+        while !window.should_close() {
+            if window.is_key_pressed(.One) { choice = 0 }
+            if window.is_key_pressed(.Two) { choice = 1 }
+            if window.is_key_pressed(.Three) { choice = 2 }
+            let mouse = window.mouse_position()
+            if window.is_mouse_button_pressed(.Left) && mouse.x >= 32.0 && mouse.x < 528.0 {
+                if mouse.y >= 80.0 && mouse.y < 384.0 { dragging = .Some(.Field) }
+                if mouse.y >= 408.0 && mouse.y < 440.0 { dragging = .Some(.Hue) }
+            }
+            if !window.is_mouse_button_down(.Left) { dragging = .None }
+            if dragging is .Some(target) {
+                let x = std.num.clamp((mouse.x - 32.0) / 495.0, 0.0, 1.0)
+                if target is .Hue { hsv.hue = x * 360.0 }
+                else {
+                    hsv.saturation = x
+                    hsv.value = std.num.clamp((383.0 - mouse.y) / 303.0, 0.0, 1.0)
+                }
+            }
+            if window.is_key_pressed(.R) { hsv = START; choice = 1; dragging = .None }
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(INK)
+            frame.draw_text("Color lab", 32, 22, 36, raylib.WHITE)?
+            for i in 0..formats.len() {
+                let x = 324 + 184 * i.to_i32()
+                let rect = raylib.Rectangle { x: x.to_f32(), y: 21.0, width: 172.0, height: 38.0 }
+                frame.draw_rounded_rectangle(rect, 1.0, 8, if i == choice { MINT } else { PANEL })
+                let width = frame.measure_text(labels[i], 20)?.x.to_i32()
+                frame.draw_text(labels[i], x + (172 - width) / 2, 30, 20, if i == choice { INK } else { FAINT })?
+            }
+            picker(frame, hsv)?
+            preview(frame, formats[choice], raylib.Color.from_hsv(hsv)?)?
+            frame.draw_text("Drag   Pick color or hue", 32, 482, 20, FAINT)?
+            frame.draw_text("1 - 3   Format", 430, 482, 20, MINT)?
+            frame.draw_text("R   Reset", 768, 482, 20, raylib.WHITE)?
+        }
+    }
+}

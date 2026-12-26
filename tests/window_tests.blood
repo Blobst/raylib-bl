@@ -1,0 +1,116 @@
+namespace raylib
+
+/// Returns true only for a negative-size rejection and propagates unrelated failures.
+priv fn rejects_size(width: i32, height: i32) -> bool fails { Window.OpenError, std.Malformed } {
+    provide { std.mem.Arena } {
+        try {
+            let _args = window_args(width, height, "window")?
+            false
+        } catch {
+            Window.OpenError.NegativeSize => true,
+            _ => ?,
+        }
+    }
+}
+
+test "negative width is rejected" {
+    assert rejects_size(-1, 1)?
+}
+
+test "negative height is rejected" {
+    assert rejects_size(1, -1)?
+}
+
+test "zero width passes through for GLFW fullscreen" {
+    provide { std.mem.Arena } {
+        assert window_args(0, 450, "window")?.width == 0
+    }
+}
+
+test "interior NUL in a title reports the byte offset" {
+    provide { std.mem.Arena } {
+        let offset = try {
+            let _args = window_args(64, 64, "é\0bad")?
+            0u64
+        } catch {
+            std.Malformed { at } => at,
+            _ => ?,
+        }
+        assert offset == 2
+    }
+}
+
+test "GLFW initialization failure retains the platform error" {
+    assert open_error(4, 65550) == Window.OpenError.GlfwInit(.Some(.PlatformUnavailable))
+}
+
+test "missing primary monitor can have no GLFW cause" {
+    assert open_error(5, 0) == Window.OpenError.PrimaryMonitor(.None)
+}
+
+test "window creation failure retains the version error" {
+    assert open_error(6, 65543) == Window.OpenError.CreateWindow(.Some(.VersionUnavailable))
+}
+
+test "monitor lookup after creation has a distinct failure" {
+    assert open_error(7, 0) == Window.OpenError.WindowMonitor(.None)
+}
+
+test "context activation failure retains the missing context error" {
+    assert open_error(8, 65546) == Window.OpenError.GraphicsContext(.Some(.NoWindowContext))
+}
+
+test "unrecognized open status preserves its value" {
+    assert open_error(99, 0) == Window.OpenError.Unknown(99)
+}
+
+test "a memory build cannot open a desktop window" {
+    assert open_error(13, 0) == Window.OpenError.BackendUnavailable
+}
+
+test "the GLFW Wayland platform is native Wayland" {
+    assert window_backend(0x00060003) == Window.Backend.Wayland
+}
+
+test "the GLFW X11 platform includes XWayland" {
+    assert window_backend(0x00060004) == Window.Backend.X11
+}
+
+test "unknown GLFW platforms retain the native identifier" {
+    assert window_backend(0x00060005) == Window.Backend.Unknown(0x00060005)
+}
+
+test "default window options preserve the original configuration" {
+    assert window_options(800, 450, Window.Options {})? == 0
+}
+
+test "high DPI and multisampling use independent creation bits" {
+    let options = Window.Options { high_dpi: true, msaa_4x: true, transparent: true }
+    assert window_options(800, 450, options)? == 0x2030
+}
+
+test "creation flags match the runtime resize and visibility flags" {
+    let options = Window.Options { hidden: true, resizable: true, always_run: true, vsync: true, undecorated: true }
+    let expected = window_flag(.Hidden) + window_flag(.Resizable) + window_flag(.AlwaysRun) +
+                   window_flag(.Vsync) + window_flag(.Undecorated)
+    assert window_options(800, 450, options)? == expected
+}
+
+test "a hidden window cannot implicitly request fullscreen" {
+    let result = try window_options(640, 0, Window.Options { hidden: true })
+    assert result is .Err(.InvalidOptions)
+}
+
+test "a title larger than the portable byte limit is rejected before opening" {
+    provide { std.mem.Arena } {
+        let title = std.text.from_utf8_slice([65u8; 4001])?
+        let too_long = try {
+            let _args = window_args(320, 180, title)?
+            false
+        } catch {
+            Window.OpenError.TitleTooLong => true,
+            _ => ?,
+        }
+        assert too_long
+    }
+}

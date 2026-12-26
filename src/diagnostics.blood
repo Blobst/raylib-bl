@@ -1,0 +1,93 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum GlfwError {
+    NotInitialized
+    NoCurrentContext
+    InvalidEnum
+    InvalidValue
+    OutOfMemory
+    ApiUnavailable
+    VersionUnavailable
+    PlatformError
+    FormatUnavailable
+    NoWindowContext
+    CursorUnavailable
+    FeatureUnavailable
+    FeatureUnimplemented
+    PlatformUnavailable
+    Unknown(i32)
+}
+
+/// Decodes a GLFW error, treating zero as absent and preserving unknown codes.
+priv fn glfw_error(code: i32) -> Option<GlfwError> {
+    if code == 0 { return .None }
+    .Some(match code {
+        65537 => .NotInitialized,
+        65538 => .NoCurrentContext,
+        65539 => .InvalidEnum,
+        65540 => .InvalidValue,
+        65541 => .OutOfMemory,
+        65542 => .ApiUnavailable,
+        65543 => .VersionUnavailable,
+        65544 => .PlatformError,
+        65545 => .FormatUnavailable,
+        65546 => .NoWindowContext,
+        65547 => .CursorUnavailable,
+        65548 => .FeatureUnavailable,
+        65549 => .FeatureUnimplemented,
+        65550 => .PlatformUnavailable,
+        n => .Unknown(n),
+    })
+}
+
+@repr(C) @derive(Copy)
+priv struct LogInfo {
+    level: i32 = 0
+    glfw_code: i32 = 0
+    length: i32 = 0
+    truncated: i32 = 0
+}
+
+@derive(Copy, Eq)
+pub enum Diagnostic.Level { Trace, Debug, Info, Warning, Error, Fatal, Unknown(i32) }
+
+pub struct Diagnostic {
+    pub level: Diagnostic.Level
+    pub glfw_error: Option<GlfwError>
+    pub message: Vec<u8>
+    pub truncated: bool
+    pub dropped_before: u32
+}
+
+/// Removes the oldest pending native diagnostic, or returns `.None` if the queue is empty.
+/// Messages remain available after a failed open. They contain raw bytes because
+/// platform descriptions and paths may contain invalid UTF-8.
+/// Check `dropped_before` for lost entries and `truncated` for incomplete messages.
+pub fn Diagnostic.next() -> Option<Diagnostic> needs { Diagnostics } {
+    let info = LogInfo {}
+    let raw = [0u8; 512]
+    let lost = 0u32
+    if !Diagnostics.next(mut info, mut raw, mut lost) { return .None }
+    let level: Diagnostic.Level = match info.level {
+        1 => .Trace,
+        2 => .Debug,
+        3 => .Info,
+        4 => .Warning,
+        5 => .Error,
+        6 => .Fatal,
+        n => .Unknown(n),
+    }
+    .Some(Diagnostic {
+        level,
+        glfw_error: glfw_error(info.glfw_code),
+        message: raw[0..info.length.to_u64()].to_vec(),
+        truncated: info.truncated != 0,
+        dropped_before: lost,
+    })
+}
+
+/// Reports a synchronous GLFW error without consuming its diagnostic message.
+priv fn check_glfw(code: i32) fails { GlfwError } {
+    if glfw_error(code) is .Some(error) { fail error }
+}

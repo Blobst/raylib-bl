@@ -1,0 +1,83 @@
+namespace raylib
+
+pub linear struct Framebuffer { priv frames: u64, pub textures: TextureDevice }
+
+@derive(Copy, Eq)
+pub enum Framebuffer.OpenError {
+    InvalidSize
+    TooLarge
+    AlreadyOpen
+    WrongThread
+    WorkingDirectory(std.os.Errno)
+    BackendUnavailable
+    Allocation
+    Unknown(i32)
+}
+
+@derive(Copy, Eq)
+pub struct Framebuffer.BufferTooSmall {}
+
+/// Rejects empty surfaces and prevents signed byte-count overflow in the software renderer.
+priv fn check_framebuffer_size(width: i32, height: i32) fails { Framebuffer.OpenError } {
+    if width <= 0 || height <= 0 { fail .InvalidSize }
+    if width.to_i64() * height.to_i64() > 2147483647 / 4 { fail .TooLarge }
+}
+
+/// Preserves the native errno if opening the working directory failed.
+priv fn framebuffer_error(status: i32, code: i32) -> Framebuffer.OpenError {
+    match status {
+        1 => .AlreadyOpen,
+        2 => .WrongThread,
+        10 => .WorkingDirectory(std.os.Errno { code }),
+        13 => .BackendUnavailable,
+        14 => .Allocation,
+        n => .Unknown(n),
+    }
+}
+
+/// Opens the process's only software framebuffer on the main thread.
+/// Use `BACKEND=memory`. Desktop builds fail with `BackendUnavailable`.
+/// Both dimensions must be positive and the RGBA byte count must fit a signed i32.
+/// Initialization reads the working directory, samples the clock and seeds raylib's RNG.
+/// Register `defer raylib.Framebuffer.close(move buffer)` after opening.
+pub fn Framebuffer.open(width: i32, height: i32) -> Framebuffer
+    needs { FramebufferHost, Graphics, Timing, WorkingDirectory, RandomSeed, Diagnostics }
+    fails { Framebuffer.OpenError } {
+    check_framebuffer_size(width, height)?
+    let code = 0i32
+    let status = FramebufferHost.open(width, height, mut code)
+    if status != 0 { fail framebuffer_error(status, code) }
+    Framebuffer { frames: 0, textures: TextureDevice { anchor: 0 } }
+}
+
+/// Releases the native pixel buffer, default font and software renderer.
+pub fn Framebuffer.close(move buffer: Framebuffer) needs { FramebufferHost, Graphics, Diagnostics } {
+    let Framebuffer { frames, textures } = move buffer
+    let TextureDevice { anchor } = move textures
+    FramebufferHost.close()
+}
+
+/// Consumes the borrowed drawing frame and publishes its pixels without polling input.
+priv fn finish_memory(move frame: Frame) needs { FramebufferHost, Graphics, Diagnostics } {
+    let Frame { number } = move frame
+    FramebufferHost.finish()
+}
+
+/// Draws one offscreen frame without sleeping, polling input or writing files.
+/// The callback borrows the frame. Its drawing is presented even if it fails.
+pub fn Framebuffer.draw(mut buffer: Framebuffer, draw: |Frame| -> () fails E)
+    needs { FramebufferHost, Graphics, Timing, Diagnostics } fails E {
+    buffer.frames += 1
+    Graphics.begin()
+    let frame = Frame { number: buffer.frames }
+    defer finish_memory(move frame)
+    draw(frame)?
+}
+
+/// Copies the last completed frame into caller-owned storage, top row first.
+/// Before the first frame the pixels are transparent black. A short slice fails
+/// without writing any pixels. Extra elements are left untouched.
+pub fn Framebuffer.read_pixels(buffer: Framebuffer, mut out: [Color])
+    needs { FramebufferHost } fails { Framebuffer.BufferTooSmall } {
+    if !FramebufferHost.pixels(mut out) { fail Framebuffer.BufferTooSmall {} }
+}

@@ -1,0 +1,118 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeMesh {
+    data: u64 = 0
+    group: u64 = 0
+    tangents: u64 = 0
+    vertices: i32 = 0
+    triangles: i32 = 0
+    indexed: i32 = 0
+}
+
+pub linear struct Mesh { priv raw: NativeMesh }
+
+@repr(C) @derive(Copy)
+pub struct MeshVertex {
+    pub position: Vector3
+    pub normal: Vector3 = Vector3 { y: 1.0 }
+    pub uv: Vector2 = Vector2 { x: 0.0, y: 0.0 }
+}
+
+@repr(C) @derive(Copy)
+pub struct MeshTriangle { pub a: i32 = 0, pub b: i32 = 0, pub c: i32 = 0 }
+
+@repr(C) @derive(Copy)
+pub struct MeshTangent { pub direction: Vector3 = Vector3 {}, pub handedness: f32 = 0.0 }
+
+@derive(Copy, Eq)
+pub enum Mesh.Error {
+    InvalidSize, TooLarge, OutOfBounds, InvalidTopology, NonFinite, Allocation, Device, RenderAttachment, InvalidName, Encoding, Unknown(i32)
+}
+
+/// Separates invalid dimensions and topology from allocation and device failures.
+priv fn check_mesh(code: i32) fails { Mesh.Error } {
+    match code {
+        0 => (), 1 => fail .InvalidSize, 2 => fail .TooLarge, 3 => fail .Allocation,
+        6 => fail .OutOfBounds, 7 => fail .InvalidName, 9 => fail .Encoding, 11 => fail .Device, 12 => fail .InvalidTopology,
+        13 => fail .NonFinite, n => fail .Unknown(n),
+    }
+}
+
+/// Copies finite vertices and optional zero-based index triples. Empty indices mean consecutive
+/// triangles. Supply at least three vertices and one complete face. Indexed meshes support 65,536
+/// vertices; otherwise the limit is 1,048,576 vertices or faces. Defer `Mesh.close(move mesh)`
+/// or transfer ownership to a device with `take_mesh`.
+pub fn Mesh.from_vertices(vertices: [MeshVertex], indices: [u16]) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    let raw = NativeMesh {}
+    check_mesh(Meshes.create(vertices, indices, mut raw))?
+    Mesh { raw }
+}
+
+/// Releases the owned vertex, index and tangent arrays. No renderer is required.
+pub fn Mesh.close(move mesh: Mesh) needs { Meshes } {
+    let Mesh { raw } = move mesh
+    Meshes.close(raw)
+}
+
+/// Counts stored vertices, including unreferenced and duplicated positions.
+pub fn Mesh.vertex_count(mesh: Mesh) -> i32 { mesh.raw.vertices }
+
+/// Counts triangles, including any degenerate faces.
+pub fn Mesh.triangle_count(mesh: Mesh) -> i32 { mesh.raw.triangles }
+
+/// Returns true when faces use a separate index buffer.
+pub fn Mesh.is_indexed(mesh: Mesh) -> bool { mesh.raw.indexed != 0 }
+
+/// Copies a vertex, or returns None outside the stored range.
+pub fn Mesh.vertex(mesh: Mesh, index: i32) -> Option<MeshVertex> needs { Meshes } {
+    if index < 0 || index >= mesh.raw.vertices { return .None }
+    let vertex = MeshVertex { position: Vector3 {} }
+    Meshes.vertex(mesh.raw, index, mut vertex)
+    .Some(vertex)
+}
+
+/// Returns the three vertex indices in face order for either storage layout, or None out of range.
+pub fn Mesh.triangle(mesh: Mesh, index: i32) -> Option<MeshTriangle> needs { Meshes } {
+    if index < 0 || index >= mesh.raw.triangles { return .None }
+    let face = MeshTriangle {}
+    Meshes.triangle(mesh.raw, index, mut face)
+    .Some(face)
+}
+
+/// Computes local bounds over all stored positions, not just referenced vertices.
+pub fn Mesh.bounds(mesh: Mesh) -> BoundingBox needs { Meshes } {
+    let box = BoundingBox { min: Vector3 {}, max: Vector3 {} }
+    Meshes.bounds(mesh.raw, mut box)
+    box
+}
+
+/// Calculates tangent directions and handedness from positions, UVs and normals. Repeated calls
+/// reuse the result. Any nonempty edit discards it. Allocation or numeric failure leaves no partial data.
+pub fn Mesh.generate_tangents(mut mesh: Mesh) needs { Meshes } fails { Mesh.Error } {
+    check_mesh(Meshes.tangents(mut mesh.raw))?
+}
+
+/// Returns None before tangent generation, after edits, or outside the vertex range.
+pub fn Mesh.tangent(mesh: Mesh, index: i32) -> Option<MeshTangent> needs { Meshes } {
+    if mesh.raw.tangents == 0 || index < 0 || index >= mesh.raw.vertices { return .None }
+    let tangent = MeshTangent {}
+    Meshes.tangent(mesh.raw, index, mut tangent)
+    .Some(tangent)
+}
+
+/// Replaces a contiguous vertex range without changing normals or topology. Invalid ranges and
+/// non-finite values fail before editing. Nonempty updates invalidate tangents.
+pub fn Mesh.set_positions(mut mesh: Mesh, first: i32, values: [Vector3]) needs { Meshes } fails { Mesh.Error } {
+    check_mesh(Meshes.vectors(mut mesh.raw, false, first, values))?
+}
+
+/// Replaces contiguous finite normals starting at a vertex index. Invalidates tangents on change.
+pub fn Mesh.set_normals(mut mesh: Mesh, first: i32, values: [Vector3]) needs { Meshes } fails { Mesh.Error } {
+    check_mesh(Meshes.vectors(mut mesh.raw, true, first, values))?
+}
+
+/// Replaces contiguous finite texture coordinates. UVs may tile. Invalidates tangents on change.
+pub fn Mesh.set_uvs(mut mesh: Mesh, first: i32, values: [Vector2]) needs { Meshes } fails { Mesh.Error } {
+    check_mesh(Meshes.uvs(mut mesh.raw, first, values))?
+}

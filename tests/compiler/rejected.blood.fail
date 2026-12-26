@@ -1,0 +1,548 @@
+namespace smoke
+
+/// Attempts to borrow the window while the first frame is still live.
+pub fn nested(mut window: raylib.Window) needs { raylib.Desktop } fails { raylib.Frame.ScreenshotError } {
+    let first = window.begin_frame()
+    defer raylib.Frame.finish(move first)?
+    let second = window.begin_frame()
+    defer raylib.Frame.finish(move second)?
+}
+
+/// Leaves a linear frame unconsumed at scope exit.
+pub fn unfinished(mut window: raylib.Window) needs { raylib.Desktop } {
+    let pending = window.begin_frame()
+}
+
+/// Attempts to call a private native operation from a consumer package.
+pub fn bypass() needs { raylib.WindowHost } {
+    raylib.WindowHost.close()
+}
+
+/// Attempts to read the private native image record from another package.
+pub fn read_raw(image: raylib.Image) { let _ = image.raw }
+
+/// Attempts to present a frame without the screenshot capability.
+pub fn missing_effect(move frame: raylib.Frame)
+    needs { raylib.WindowHost, raylib.Graphics, raylib.Input, raylib.Timing, raylib.Diagnostics }
+    fails { raylib.Frame.ScreenshotError } {
+    raylib.Frame.finish(move frame)?
+}
+
+/// Attempts to transfer a borrowed offscreen frame to the desktop presenter.
+pub fn present_memory(mut buffer: raylib.Framebuffer)
+    needs { raylib.Headless, raylib.WindowHost, raylib.Input, raylib.Screenshots }
+    fails { raylib.Frame.ScreenshotError } {
+    buffer.draw() { frame => raylib.Frame.finish(move frame)? }?
+}
+
+/// Attempts to read desktop input without the input service.
+pub fn poll(window: raylib.Window) -> bool needs { raylib.Headless } {
+    window.is_key_down(.A)
+}
+
+/// Attempts to change cursor capture with no desktop services.
+pub fn capture(mut window: raylib.Window) needs { raylib.Headless } fails { raylib.GlfwError } {
+    window.disable_cursor()?
+}
+
+/// Attempts to draw with only the service for evaluating a curve.
+pub fn draw_with_math(frame: raylib.Frame, curve: raylib.SplineSegment) needs { raylib.SplineMath } {
+    frame.draw_spline_segment(curve, 3.0, raylib.RED)
+}
+
+/// Attempts to draw with only the service for converting colors and pixels.
+pub fn draw_with_colors(frame: raylib.Frame) needs { raylib.ColorMath } {
+    frame.clear(raylib.Color.from_hex(0x123456ff))
+}
+
+/// Leaves a native image unconsumed.
+pub fn leaked_image() needs { raylib.Images } fails { raylib.Image.Error } {
+    let image = raylib.Image.solid(1, 1, raylib.RED)?
+}
+
+/// Attempts to close an image that belongs to the caller.
+pub fn close_borrowed(image: raylib.Image) needs { raylib.Images } {
+    raylib.Image.close(move image)
+}
+
+/// Attempts to alias an exclusive destination as its own source.
+pub fn alias_image(mut image: raylib.Image) needs { raylib.Images } fails { raylib.Image.Error } {
+    image.draw_image(image, 0, 0, raylib.WHITE)?
+}
+
+/// Attempts filesystem access with only in-memory image capabilities.
+pub fn write_image(image: raylib.Image) needs { raylib.Images } fails { raylib.Image.Error, std.sys.IoError } {
+    image.save_png("output.png")?
+}
+
+/// Attempts to advance shared random state using only the image service.
+pub fn random_image() -> raylib.Image needs { raylib.Images } fails { raylib.Image.Error } {
+    raylib.Image.white_noise(4, 4, 0.5)?
+}
+
+/// Leaves a texture alive when closing its graphics context.
+pub fn close_with_texture(move window: raylib.Window, move image: raylib.Image)
+    needs { raylib.Desktop } fails { raylib.Texture.Error } {
+    let texture = window.textures.take_image(move image)?
+    raylib.Window.close(move window)
+    raylib.Texture.close(move texture)
+}
+
+/// Leaves a framebuffer attachment alive after closing its graphics context.
+pub fn close_with_target(move buffer: raylib.Framebuffer) needs { raylib.Headless } fails { raylib.Texture.Error } {
+    let target = buffer.textures.render_texture(8, 8)?
+    raylib.Framebuffer.close(move buffer)
+    raylib.RenderTexture.close(move target)
+}
+
+/// Tries to sample the same attachment currently receiving fragments.
+pub fn feedback(frame: raylib.Frame, mut target: raylib.RenderTexture) needs { raylib.Graphics } {
+    frame.with_target(mut target) { pass => pass.draw_texture_at(target.texture(), 0, 0, raylib.WHITE) }
+}
+
+/// Attempts to close a color attachment independently of its owner.
+pub fn detach(target: raylib.RenderTexture) needs { raylib.Graphics, raylib.Diagnostics } {
+    let attachment = target.texture()
+    raylib.Texture.close(move attachment)
+}
+
+/// Attempts to upload a CPU image with no graphics services.
+pub fn upload_without_graphics(device: raylib.TextureDevice, move image: raylib.Image)
+    needs { raylib.Images } fails { raylib.Texture.Error } {
+    let texture = device.take_image(move image)?
+    raylib.Texture.close(move texture)
+}
+
+/// Attempts to fabricate the token for a graphics context.
+pub fn forge_device() -> raylib.TextureDevice {
+    raylib.TextureDevice { anchor: 0 }
+}
+
+/// Attempts to keep a color attachment borrowed across a write to the same target.
+pub fn held_feedback(frame: raylib.Frame, mut target: raylib.RenderTexture) needs { raylib.Graphics } {
+    let attachment = target.texture()
+    frame.with_target(mut target) { layer => layer.draw_texture_at(attachment, 0, 0, raylib.WHITE) }
+}
+
+/// Attempts to close the window while a cubemap is still in use.
+pub fn close_with_cube(move window: raylib.Window, image: raylib.Image)
+    needs { raylib.Desktop } fails { raylib.Texture.Error } {
+    let cube = window.textures.cubemap(image, .Vertical)?
+    raylib.Window.close(move window)
+    raylib.Cubemap.close(move cube)
+}
+
+/// Leaves a custom font alive while releasing the context that owns its texture.
+pub fn close_with_font(move window: raylib.Window, move atlas: raylib.FontAtlas)
+    needs { raylib.Desktop } fails { raylib.Texture.Error } {
+    let font = window.textures.take_font(move atlas)?
+    raylib.Window.close(move window)
+    raylib.Font.close(move font)
+}
+
+/// Attempts to release the software renderer before its default font handle.
+pub fn close_with_default_font(move buffer: raylib.Framebuffer)
+    needs { raylib.Headless } fails { raylib.Font.Error } {
+    let font = buffer.textures.default_font()?
+    raylib.Framebuffer.close(move buffer)
+    raylib.Font.close(move font)
+}
+
+/// Attempts to detach a font texture from the font.
+pub fn detach_font(font: raylib.Font) needs { raylib.Graphics, raylib.Diagnostics } {
+    let texture = font.texture()
+    raylib.Texture.close(move texture)
+}
+
+/// Attempts to consume an atlas image borrowed from another owner.
+pub fn detach_atlas(atlas: raylib.FontAtlas) needs { raylib.Images } {
+    let image = atlas.image()
+    raylib.Image.close(move image)
+}
+
+/// Attempts font loading with in-memory operations only.
+pub fn read_font() -> raylib.FontAtlas needs { raylib.Images } fails { raylib.Font.Error, std.sys.IoError } {
+    raylib.FontAtlas.load("font.ttf", 18, [], .Smooth)?
+}
+
+/// Attempts to upload without a rendering service.
+pub fn font_no_graphics(device: raylib.TextureDevice, move atlas: raylib.FontAtlas)
+    needs { raylib.Images } fails { raylib.Texture.Error } {
+    let font = device.take_font(move atlas)?
+    raylib.Font.close(move font)
+}
+
+/// A memory frame does not have a desktop presentation clock.
+pub fn fps_without_window(frame: raylib.Frame) needs { raylib.Headless } {
+    frame.draw_fps(0, 0)
+}
+
+/// Attempts changing the real clipboard without its capability.
+pub fn copy_without_clipboard(window: raylib.Window) needs { raylib.WindowHost, raylib.Diagnostics }
+    fails { raylib.Clipboard.Error, std.Malformed } {
+    window.set_clipboard_text("text")?
+}
+
+/// A software renderer cannot control an application's desktop window.
+pub fn resize_without_window(mut window: raylib.Window) needs { raylib.Headless }
+    fails { raylib.Window.Error } {
+    window.set_size(320, 240)?
+}
+
+/// A live frame must finish before changing the viewport.
+pub fn resize_inside_frame(mut window: raylib.Window) needs { raylib.Desktop }
+    fails { raylib.Window.Error, raylib.Frame.ScreenshotError } {
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    window.set_size(640, 480)?
+}
+
+/// A framebuffer cannot poll desktop gamepads.
+pub fn pad_without_input(window: raylib.Window) -> bool needs { raylib.Headless } {
+    window.is_gamepad_button_down(0, .FaceDown)
+}
+
+/// A framebuffer cannot read active pointer contacts.
+pub fn touch_without_input(window: raylib.Window) -> i32 needs { raylib.Headless } {
+    window.touch_point_count()
+}
+
+/// Querying elapsed hold time requires the clock as well as input.
+pub fn hold_without_timing(window: raylib.Window) -> f32 needs { raylib.Input } {
+    window.gesture_hold_duration()
+}
+
+/// A controller remap can generate GLFW diagnostics.
+pub fn map_without_diagnostics(mut window: raylib.Window) needs { raylib.Input } fails { raylib.Window.GamepadMappingError } {
+    window.set_gamepad_mapping("bad")?
+}
+
+/// A mixer cannot shut down while a sound is still registered.
+pub fn close_with_sound(move device: raylib.AudioDevice, move wave: raylib.Wave)
+    needs { raylib.Audio } fails { raylib.AudioError } {
+    let sound = device.take_wave(move wave)?
+    raylib.AudioDevice.close(move device)
+    raylib.Sound.close(move sound)
+}
+
+/// A streaming decoder must stop before the device thread is joined.
+pub fn close_with_music(move device: raylib.AudioDevice, data: [u8])
+    needs { raylib.Playback } fails { raylib.AudioError } {
+    let music = device.music(data)?
+    raylib.AudioDevice.close(move device)
+    raylib.Music.close(move music)
+}
+
+/// An open streaming PCM buffer borrows its device.
+pub fn close_with_stream(move device: raylib.AudioDevice) needs { raylib.Playback } fails { raylib.AudioError } {
+    let stream = device.stream(48000, 2)?
+    raylib.AudioDevice.close(move device)
+    raylib.AudioStream.close(move stream)
+}
+
+/// No alias can outlive the shared PCM allocation.
+pub fn close_with_alias(move sound: raylib.Sound) needs { raylib.Playback } fails { raylib.AudioError } {
+    let alias = sound.alias()?
+    raylib.Sound.close(move sound)
+    raylib.SoundAlias.close(move alias)
+}
+
+/// Replacing samples during alias playback would race the mixer.
+pub fn update_with_alias(mut sound: raylib.Sound) needs { raylib.Playback } fails { raylib.AudioError } {
+    let alias = sound.alias()?
+    defer raylib.SoundAlias.close(move alias)
+    sound.update([0.0, 0.0])?
+    alias.sound().play()
+}
+
+/// An alias exposes only a borrow, never an independent owner of the samples.
+pub fn detach_alias(alias: raylib.SoundAlias) -> raylib.Sound { alias.sound() }
+
+/// CPU wave processing does not grant device access.
+pub fn play_without_output(sound: raylib.Sound) needs { raylib.Waves } { sound.play() }
+
+/// A device does not grant permission to read files.
+pub fn read_wave_without_fs() -> raylib.Wave needs { raylib.Audio } fails { raylib.AudioError, std.sys.IoError } {
+    raylib.Wave.load("example.wav")?
+}
+
+/// Attempts to release a context while its linked program is still alive.
+pub fn close_with_shader(move window: raylib.Window) needs { raylib.Desktop }
+    fails { raylib.Shader.Error, std.Malformed } {
+    let shader = window.textures.shader("", "code")?
+    raylib.Window.close(move window)
+    raylib.Shader.close(move shader)
+}
+
+/// Attempts to reuse a location after deleting its owning program.
+pub fn stale_uniform(move shader: raylib.Shader) needs { raylib.Desktop }
+    fails { raylib.Shader.Error, std.Malformed } {
+    let value = shader.uniform("amount")?
+    let copy = value
+    raylib.Shader.close(move shader)
+    copy.set_float(0.5)?
+}
+
+/// Attempts to create a shader without the graphics capability.
+pub fn shader_no_graphics(device: raylib.TextureDevice) -> raylib.Shader needs { raylib.Diagnostics }
+    fails { raylib.Shader.Error, std.Malformed } {
+    device.shader("", "code")?
+}
+
+/// Attempts to load a shader file with only graphics and diagnostics.
+pub fn shader_no_fs(device: raylib.TextureDevice) -> raylib.Shader needs { raylib.Desktop }
+    fails { raylib.Shader.Error, std.Malformed, std.sys.IoError } {
+    device.load_shader("", "effect.fs")?
+}
+
+/// Attempts to draw into an attachment that is a live shader input.
+pub fn sampler_feedback(frame: raylib.Frame, input: raylib.Uniform, mut target: raylib.RenderTexture)
+    needs { raylib.Graphics } fails { raylib.Shader.Error } {
+    frame.with_sampler(input, target.texture()) { layer =>
+        layer.with_target(mut target) { pass => pass.clear(raylib.BLACK) }
+    }?
+}
+
+/// Projection math alone cannot change the depth buffer.
+pub fn scene_without_graphics(frame: raylib.Frame) needs { raylib.CameraMath } fails { raylib.Camera3D.Error } {
+    frame.with_3d(raylib.Camera3D {}) { scene => scene.draw_grid(4, 1.0) }?
+}
+
+/// The automatic controller must not sample input through the headless bundle.
+pub fn controller_without_input(window: raylib.Window) -> raylib.Camera3D
+    needs { raylib.Headless } fails { raylib.Camera3D.Error } {
+    window.update_camera(raylib.Camera3D {}, .Orbital)?
+}
+
+/// Consumers cannot create a scene without entering the scoped view.
+pub fn forge_scene(value: u64) -> raylib.Scene3D { raylib.Scene3D { number: value } }
+
+/// A device cannot be closed before its uploaded meshes.
+pub fn close_with_mesh(move window: raylib.Window, move mesh: raylib.Mesh)
+    needs { raylib.Desktop } fails { raylib.Mesh.Error } {
+    let uploaded = window.textures.take_mesh(move mesh, .Static)?
+    raylib.Window.close(move window)
+    raylib.GpuMesh.close(move uploaded)
+}
+
+/// CPU geometry alone cannot create device buffers.
+pub fn upload_mesh_without_graphics(device: raylib.TextureDevice, move mesh: raylib.Mesh) -> raylib.GpuMesh
+    needs { raylib.Meshes, raylib.Diagnostics } fails { raylib.Mesh.Error } {
+    device.take_mesh(move mesh, .Static)?
+}
+
+/// The CPU mirror is not an independent owner.
+pub fn steal_mesh(uploaded: raylib.GpuMesh) -> raylib.Mesh { uploaded.mesh() }
+
+/// A held mirror cannot alias an exclusive vertex update.
+pub fn stale_mesh(mut uploaded: raylib.GpuMesh) -> raylib.BoundingBox
+    needs { raylib.Headless } fails { raylib.Mesh.Error } {
+    let mirror = uploaded.mesh()
+    uploaded.update_positions(0, [raylib.Vector3 {}])?
+    mirror.bounds()
+}
+
+/// CPU vertex storage must be released or transferred.
+pub fn leaked_mesh() needs { raylib.Meshes } fails { raylib.Mesh.Error } {
+    let mesh = raylib.Mesh.plane(2.0, 2.0, 1, 1)?
+}
+
+/// An edit through the CPU view would bypass the renderer's buffer update.
+pub fn edit_mesh_view(mesh: raylib.GpuMesh) needs { raylib.Meshes } fails { raylib.Mesh.Error } {
+    let mirror = mesh.mesh()
+    mirror.set_positions(0, [raylib.Vector3 {}])?
+}
+
+/// A material may not keep an old shader after closing the program.
+pub fn expired_material_shader(move shader: raylib.Shader, scene: raylib.Scene3D, mesh: raylib.GpuMesh)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Material.Error } {
+    let material = raylib.Material { shader: .Some(shader) }
+    raylib.Shader.close(move shader)
+    scene.draw_material(mesh, raylib.Matrix.identity(), material)?
+}
+
+/// A diffuse map's texture must survive all uses of the material.
+pub fn expired_material_texture(move texture: raylib.Texture, scene: raylib.Scene3D, mesh: raylib.GpuMesh)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Material.Error } {
+    let material = raylib.Material { diffuse: .Some(texture) }
+    raylib.Texture.close(move texture)
+    scene.draw_instances(mesh, [raylib.Matrix.identity()], material)?
+}
+
+/// Environment maps borrow the cubemap, not a copy of its ID.
+pub fn expired_material_cube(move cube: raylib.Cubemap, scene: raylib.Scene3D, mesh: raylib.GpuMesh)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Material.Error } {
+    let material = raylib.Material { irradiance: .Some(cube) }
+    raylib.Cubemap.close(move cube)
+    scene.draw_material(mesh, raylib.Matrix.identity(), material)?
+}
+
+/// A mesh export is a filesystem operation even when the geometry is CPU-only.
+pub fn save_mesh_without_fs(mesh: raylib.Mesh) needs { raylib.Meshes } fails { raylib.Mesh.Error, std.sys.IoError } {
+    mesh.save_obj("scene.obj")?
+}
+
+/// Billboard drawing requires the graphics capability.
+pub fn billboard_without_graphics(scene: raylib.Scene3D, texture: raylib.Texture) needs { raylib.Meshes } {
+    scene.draw_billboard(texture, raylib.Vector3 {}, 1.0, raylib.WHITE)
+}
+
+/// A device with live model buffers cannot close.
+pub fn close_with_model(move buffer: raylib.Framebuffer, move model: raylib.Model) needs { raylib.Headless }
+    fails { raylib.Mesh.Error, raylib.Image.Error, raylib.Texture.Error } {
+    let uploaded = buffer.textures.take_model(move model)?
+    raylib.Framebuffer.close(move buffer)
+    raylib.GpuModel.close(move uploaded)
+}
+
+/// Closing an uploaded model invalidates its CPU mirror.
+pub fn stale_model(move uploaded: raylib.GpuModel) -> u64 needs { raylib.Graphics, raylib.Meshes, raylib.Diagnostics } {
+    let mirror = uploaded.model()
+    raylib.GpuModel.close(move uploaded)
+    mirror.part_count()
+}
+
+/// A placement cannot be changed through the CPU view.
+pub fn edit_model_view(uploaded: raylib.GpuModel, part: raylib.ModelPart) fails { raylib.Model.Error } {
+    let mirror = uploaded.model()
+    mirror.set_part(0, part)?
+}
+
+/// Releasing geometry owned by a model would invalidate its other parts.
+pub fn steal_model_mesh(model: raylib.Model) needs { raylib.Meshes } {
+    if model.mesh(0) is .Some(mesh) { raylib.Mesh.close(move mesh) }
+}
+
+/// Loading model files and their companions requires explicit filesystem access.
+pub fn load_model_without_fs() needs { raylib.Meshes }
+    fails { raylib.Mesh.Error, raylib.Model.Error, std.sys.IoError, std.Malformed } {
+    let model = raylib.Model.load("scene.glb")?
+    raylib.Model.close(move model)
+}
+
+/// Geometry alone does not authorize uploads.
+pub fn upload_model_without_graphics(device: raylib.TextureDevice, move model: raylib.Model)
+    needs { raylib.Meshes, raylib.Images, raylib.Diagnostics }
+    fails { raylib.Mesh.Error, raylib.Image.Error, raylib.Texture.Error } {
+    let uploaded = device.take_model(move model)?
+    raylib.GpuModel.close(move uploaded)
+}
+
+/// Embedded clips belong to the model.
+pub fn steal_animations(model: raylib.Model) needs { raylib.Meshes } {
+    raylib.ModelAnimations.close(move model.animations())
+}
+
+/// A clip library cannot be used after its owner closes.
+pub fn stale_animations(move model: raylib.Model) -> u64 needs { raylib.Meshes } {
+    let clips = model.animations()
+    raylib.Model.close(move model)
+    clips.clip_count()
+}
+
+/// Only the uploaded owner can synchronize pose changes with device buffers.
+pub fn pose_model_view(uploaded: raylib.GpuModel) needs { raylib.Meshes } fails { raylib.ModelPose.Error } {
+    let mirror = uploaded.model()
+    mirror.set_pose(.Rest)?
+}
+
+/// Device updates require graphics effects even when resetting to rest.
+pub fn pose_without_graphics(mut uploaded: raylib.GpuModel) needs { raylib.Meshes }
+    fails { raylib.ModelPose.Error } {
+    uploaded.set_pose(.Rest)?
+}
+
+/// An independently loaded library must be released.
+pub fn leak_animations(move clips: raylib.ModelAnimations) -> u64 { clips.clip_count() }
+
+/// Local clips and their companion buffers require the filesystem.
+pub fn animations_without_fs() needs { raylib.Meshes } fails { raylib.Model.Error, std.sys.IoError, std.Malformed } {
+    let clips = raylib.ModelAnimations.load("walk.glb")?
+    raylib.ModelAnimations.close(move clips)
+}
+
+/// Posing changes positions and normals read through an outstanding mesh borrow.
+pub fn pose_mesh_view(mut model: raylib.Model) -> i32 needs { raylib.Meshes } fails { raylib.ModelPose.Error } {
+    if model.mesh(0) is .Some(mesh) {
+        model.set_pose(.Rest)?
+        return mesh.vertex_count()
+    }
+    0
+}
+
+/// Receiving a drop is input, not a filesystem call.
+pub fn drop_no_input(mut window: raylib.Window) needs { std.sys.Fs } fails { raylib.Window.DropError } {
+    let files = window.take_dropped_files()?
+}
+
+/// A read-only window cannot consume pending paths.
+pub fn drop_read_only(window: raylib.Window) needs { raylib.Input } fails { raylib.Window.DropError } {
+    let files = window.take_dropped_files()?
+}
+
+/// Recording needs the input service even for an empty sample.
+pub fn record_no_input(window: raylib.Window, mut recorder: raylib.InputRecorder) fails { raylib.InputRecording.Error } {
+    recorder.capture(window)?
+}
+
+/// A cursor must not outlive the recording it reads.
+pub fn stale_replay() -> raylib.InputReplay fails { raylib.InputRecording.Error } {
+    let recording = raylib.InputRecording.decode("c 0")?
+    recording.replay()
+}
+
+/// A reader never receives a mutable window.
+pub fn change_replay_window(window: raylib.Window, mut player: raylib.InputReplay)
+    needs { raylib.Input, raylib.Timing, raylib.Diagnostics } {
+    let more = player.next(window) { sample => sample.set_target_fps(30) }
+}
+
+/// Decoding bytes is pure but reading a file is not.
+pub fn recording_without_fs() fails { raylib.InputRecording.Error, std.sys.IoError } {
+    let track = raylib.InputRecording.load("demo.rae")?
+}
+
+/// Callers cannot change a validated event list's duration.
+pub fn edit_recording(mut track: raylib.InputRecording) { track.frames = 1 }
+
+/// Drawing must wait until the live keyboard is restored.
+pub fn present_replay(window: raylib.Window, mut player: raylib.InputReplay)
+    needs { raylib.Desktop } fails { raylib.Frame.ScreenshotError } {
+    let more = player.next(window) { state =>
+        let frame = state.begin_frame()
+        raylib.Frame.finish(move frame)?
+    }?
+}
+
+/// Raw pixel loading needs filesystem access even when the layout is explicit.
+pub fn raw_without_fs() -> raylib.Image needs { raylib.Images } fails { raylib.Image.Error, std.sys.IoError } {
+    raylib.Image.load_raw("pixels", 1, 1, .Rgb8, 0)?
+}
+
+/// The image returned by a file loader must be consumed.
+pub fn leak_loaded_image() needs { raylib.Images, std.sys.Fs } fails { raylib.Image.Error, std.sys.IoError } {
+    let image = raylib.Image.load("image")?
+}
+
+/// An animation owns native storage independently of its individual frames.
+pub fn leak_image_animation(move frames: raylib.ImageAnimation) -> i32 { frames.frame_count() }
+
+/// Borrowed encoded image bytes cannot escape model cleanup.
+pub fn expired_model_image(move model: raylib.Model) -> u64 needs { raylib.Meshes } {
+    if model.image_bytes(0) is .Some(bytes) {
+        raylib.Model.close(move model)
+        return bytes.len()
+    }
+    raylib.Model.close(move model)
+    0
+}
+
+/// A read-only image cannot be padded in place.
+pub fn pad_borrowed_image(image: raylib.Image) needs { raylib.Images } fails { raylib.Image.Error } {
+    image.pad_to_power_of_two(raylib.BLANK)?
+}
+
+/// Skeleton comparison needs native access to joint data, even for a borrowed library.
+pub fn compatibility_without_meshes(clips: raylib.ModelAnimations, model: raylib.Model) -> bool {
+    clips.is_compatible(model)
+}

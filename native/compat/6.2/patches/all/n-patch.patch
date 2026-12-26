@@ -1,0 +1,16 @@
+--- a/src/rtextures.c
++++ b/src/rtextures.c
+@@ -4996,5 +4996,5 @@
+         if (nPatchInfo.source.width < 0) nPatchInfo.source.x -= nPatchInfo.source.width;
+         if (nPatchInfo.source.height < 0) nPatchInfo.source.y -= nPatchInfo.source.height;
+-        if (nPatchInfo.layout == NPATCH_THREE_PATCH_HORIZONTAL) patchHeight = nPatchInfo.source.height;
++        if (nPatchInfo.layout == NPATCH_THREE_PATCH_HORIZONTAL) patchHeight = fabsf(nPatchInfo.source.height);
+         if (nPatchInfo.layout == NPATCH_THREE_PATCH_VERTICAL) patchWidth = nPatchInfo.source.width;
+ 
+@@ -5042,4 +5042,6 @@
+         coordA.y = nPatchInfo.source.y/height;
+         coordB.x = (nPatchInfo.source.x + leftBorder)/width;
++        // raylib-bl: a flipped render texture advances through its borders in reverse.
++        if (nPatchInfo.source.height < 0) { topBorder = -topBorder; bottomBorder = -bottomBorder; }
+         coordB.y = (nPatchInfo.source.y + topBorder)/height;
+         coordC.x = (nPatchInfo.source.x + nPatchInfo.source.width  - rightBorder)/width;

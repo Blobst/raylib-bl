@@ -1,0 +1,16 @@
+--- a/src/rlgl.h
++++ b/src/rlgl.h
+@@ -3168,8 +3168,11 @@
+         batch->draws[i].textureId = RLGL.State.defaultTextureId;
+     }
+ 
+-    // Reset active texture units for next batch
+-    for (int i = 0; i < RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS; i++) RLGL.State.activeTextureId[i] = 0;
++    // A scoped sampler must also survive automatic mid-scope batch flushes.
++    if (!rlb_keep_samplers)
++    {
++        for (int i = 0; i < RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS; i++) RLGL.State.activeTextureId[i] = 0;
++    }
+ 
+     // Reset draws counter to one draw for the batch
+     batch->drawCounter = 1;

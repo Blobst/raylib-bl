@@ -1,0 +1,80 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeTarget {
+    id: u32 = 0
+    texture: NativeTexture = NativeTexture {}
+    depth: NativeTexture = NativeTexture {}
+}
+
+@repr(C)
+priv struct NativePass {
+    target: NativeTarget = NativeTarget {}
+    camera: NativeView = NativeView {}
+    clip: ClipRect = ClipRect { x: 0, y: 0, width: 0, height: 0 }
+}
+
+pub linear struct RenderTexture { priv id: u32, priv color: Texture, priv depth: NativeTexture }
+
+/// Keeps both attachments and later CPU readback within the existing image limits.
+priv fn target_format(width: i32, height: i32, format: PixelFormat) -> i32 fails { Texture.Error } {
+    if width <= 0 || height <= 0 { fail .InvalidSize }
+    if width > 16384 || height > 16384 || width.to_i64() * height.to_i64() > 16777216 { fail .TooLarge }
+    let code = pixel_format_code(format)
+    if code > 7 { fail .UnsupportedFormat }
+    code
+}
+
+/// Creates a transparent RGBA8 target with a depth buffer on either renderer.
+/// The device must outlive the target. Register `defer raylib.RenderTexture.close(move target)`.
+pub fn TextureDevice.render_texture(device: TextureDevice, width: i32, height: i32) -> RenderTexture
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    device.render_texture_format(width, height, .Rgba8)?
+}
+
+/// Creates a target with zeroed color channels. Dimensions must be positive, at most 16,384
+/// on either axis and at most 16,777,216 pixels. OpenGL accepts the seven integer image formats
+/// subject to device support. The software renderer accepts only RGBA8. Gray layouts store R or RG.
+pub fn TextureDevice.render_texture_format(device: TextureDevice, width: i32, height: i32,
+                                          format: PixelFormat) -> RenderTexture
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    let code = target_format(width, height, format)?
+    let raw = NativeTarget {}
+    check_texture(Graphics.open_target(width, height, code, mut raw))?
+    let color = Texture { raw: raw.texture, device, inverted: true }
+    RenderTexture { id: raw.id, color: move color, depth: raw.depth }
+}
+
+/// Releases the framebuffer and both attachments. The color texture is never closed separately.
+pub fn RenderTexture.close(move target: RenderTexture) needs { Graphics, Diagnostics } {
+    let RenderTexture { id, color, depth } = move target
+    let Texture { raw, device, inverted } = move color
+    Graphics.close_target(NativeTarget { id, texture: raw, depth })
+}
+
+/// Borrows the color attachment for sampling or `to_image` between passes.
+/// Sprite and readback coordinates are top-left based, just like an uploaded image.
+pub fn RenderTexture.texture(target: RenderTexture) -> view Texture { target.color }
+
+/// Selects sampling for the color attachment. It has one level, so trilinear is unavailable.
+pub fn RenderTexture.set_filter(mut target: RenderTexture, filter: Texture.Filter)
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    target.color.set_filter(filter)?
+}
+
+/// Selects wrapping for the color attachment just as for `Texture.set_wrap`.
+pub fn RenderTexture.set_wrap(mut target: RenderTexture, wrap: Texture.Wrap)
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    target.color.set_wrap(wrap)?
+}
+
+/// Draws into the target with its own pixel coordinates, initially unclipped and without a camera.
+/// The target is exclusive during the callback; another target may be nested. Pending drawing
+/// is flushed and the parent target, clip and camera are restored even if the callback fails.
+pub fn Frame.with_target(frame: Frame, mut target: RenderTexture, draw: |Frame| -> () fails E)
+    needs { Graphics } fails E {
+    let previous = NativePass {}
+    Graphics.begin_target(target.id, mut target.color.raw, mut previous)
+    defer Graphics.end_target(previous)
+    draw(frame)?
+}

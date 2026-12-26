@@ -1,0 +1,133 @@
+namespace examples.image_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 19, g: 24, b: 54 }
+priv const ROCK: raylib.Color = raylib.Color { r: 38, g: 43, b: 82 }
+priv const PLUM: raylib.Color = raylib.Color { r: 101, g: 65, b: 113 }
+priv const ROSE: raylib.Color = raylib.Color { r: 237, g: 92, b: 100 }
+priv const CREAM: raylib.Color = raylib.Color { r: 255, g: 231, b: 168 }
+priv const GOLD: raylib.Color = raylib.Color { r: 255, g: 174, b: 85 }
+priv const SKY: raylib.Color = raylib.Color { r: 60, g: 50, b: 117 }
+
+/// Places a four-point star on the sky layer.
+priv fn star(mut sky: raylib.Image, x: i32, y: i32) needs { raylib.Images } {
+    sky.draw_line_at(x - 1, y, x + 1, y, CREAM)
+    sky.draw_line_at(x, y - 1, x, y + 1, CREAM)
+}
+
+/// Paints a horizon layer that can be mirrored independently of the lighthouse.
+priv fn sunset() -> raylib.Image needs { raylib.Images } fails { raylib.Image.Error } {
+    let sky = raylib.Image.linear_gradient(224, 82, 0, SKY, ROSE)?
+    let warm = raylib.Rectangle { x: 0.0, y: 51.0, width: 224.0, height: 31.0 }
+    let dusk = raylib.Color { r: 173, g: 76, b: 106 }
+    sky.draw_rectangle_gradient(warm, dusk, GOLD, GOLD, dusk)
+    for i in 0..43 {
+        sky.draw_pixel_at(((73 * i + 7) % 224).to_i32(), ((i * i + 8) % 39).to_i32(), CREAM)
+    }
+    star(mut sky, 14, 34)
+    star(mut sky, 93, 12)
+    star(mut sky, 203, 22)
+    sky.draw_circle_at(77, 67, 26, CREAM)
+    sky.draw_rectangle_at(51, 65, 53, 1, ROSE)
+    sky.draw_rectangle_at(51, 70, 53, 2, ROSE)
+    sky.draw_rectangle_at(51, 76, 53, 3, ROSE)
+    sky.draw_line_at(6, 48, 61, 48, ROSE)
+    sky.draw_rectangle_at(22, 46, 25, 2, ROSE)
+    sky.draw_line_at(85, 38, 151, 38, ROSE)
+    sky.draw_rectangle_at(111, 36, 26, 2, ROSE)
+    for i in 0..4 {
+        let x = 113 + 8 * i.to_i32()
+        let y = 55 - (i * 3 % 5).to_i32() * 2
+        sky.draw_line_at(x - 3, y - 1, x, y + 1, INK)
+        sky.draw_line_at(x, y + 1, x + 3, y - 1, INK)
+    }
+    sky.draw_triangle_strip([
+        raylib.Vector2 { x: 0.0, y: 49.0 }, raylib.Vector2 { x: 0.0, y: 82.0 },
+        raylib.Vector2 { x: 16.0, y: 63.0 }, raylib.Vector2 { x: 33.0, y: 82.0 },
+        raylib.Vector2 { x: 27.0, y: 59.0 }, raylib.Vector2 { x: 68.0, y: 82.0 }
+    ], PLUM)
+    sky.draw_triangle_strip([
+        raylib.Vector2 { x: 102.0, y: 82.0 }, raylib.Vector2 { x: 144.0, y: 61.0 },
+        raylib.Vector2 { x: 158.0, y: 82.0 }, raylib.Vector2 { x: 166.0, y: 66.0 },
+        raylib.Vector2 { x: 224.0, y: 82.0 }, raylib.Vector2 { x: 224.0, y: 39.0 }
+    ], PLUM)
+    sky
+}
+
+/// Flips a copy, then shifts narrow rows of reflected sky to break up the water.
+priv fn water(mut canvas: raylib.Image, sky: raylib.Image) needs { raylib.Images } fails { raylib.Image.Error } {
+    let reflection = sky.duplicate()?
+    defer raylib.Image.close(move reflection)
+    reflection.flip_vertical()?
+    reflection.tint(raylib.Color { r: 183, g: 164, b: 243 })?
+    canvas.draw_image(reflection, 0, 82, raylib.WHITE)?
+    for row in 0..54 {
+        let y = row.to_i32()
+        let shift = ((row * 37 + row * row * 19) % 15).to_i32() - 7
+        let part = raylib.ClipRect { x: 0, y, width: 224, height: 1 }
+        canvas.draw_image_region(reflection, part, shift, 82 + y, raylib.WHITE)?
+        let x = 52 + (row * 17 % 42).to_i32()
+        if row % 3 == 1 { canvas.draw_line_at(x, 82 + y, x + 13 - y / 5, 82 + y, GOLD) }
+        let ripple = (row * 67 % 190).to_i32()
+        canvas.draw_line_at(ripple, y + 82, ripple + 4 + y % 14, y + 82, PLUM)
+    }
+}
+
+/// Draws the cliff, striped tower, lantern and rooftop silhouette in the foreground.
+priv fn lighthouse(mut canvas: raylib.Image) needs { raylib.Images } {
+    canvas.draw_triangle_strip([
+        raylib.Vector2 { x: 85.0, y: 136.0 }, raylib.Vector2 { x: 128.0, y: 111.0 },
+        raylib.Vector2 { x: 155.0, y: 136.0 }, raylib.Vector2 { x: 144.0, y: 81.0 },
+        raylib.Vector2 { x: 184.0, y: 136.0 }, raylib.Vector2 { x: 175.0, y: 73.0 },
+        raylib.Vector2 { x: 224.0, y: 136.0 }, raylib.Vector2 { x: 224.0, y: 93.0 }
+    ], INK)
+    canvas.draw_triangle_strip([
+        raylib.Vector2 { x: 129.0, y: 112.0 }, raylib.Vector2 { x: 144.0, y: 81.0 },
+        raylib.Vector2 { x: 158.0, y: 96.0 }, raylib.Vector2 { x: 175.0, y: 73.0 },
+        raylib.Vector2 { x: 188.0, y: 85.0 }
+    ], ROCK)
+    for i in 0..38 {
+        let row = i.to_i32()
+        let half = 7 + row / 9
+        let stripe = row / 8 % 2 == 1
+        canvas.draw_line_at(174 - half, 39 + row, 175, 39 + row, if stripe { ROSE } else { CREAM })
+        canvas.draw_line_at(176, 39 + row, 174 + half, 39 + row, if stripe { PLUM } else { GOLD })
+    }
+    canvas.draw_rectangle_at(170, 69, 5, 9, INK)
+    canvas.draw_rectangle_at(172, 58, 2, 4, INK)
+    canvas.draw_rectangle_at(172, 42, 2, 3, INK)
+    canvas.draw_rectangle_at(163, 36, 23, 4, INK)
+    canvas.draw_rectangle_at(167, 25, 15, 11, ROCK)
+    canvas.draw_rectangle_at(169, 26, 11, 8, GOLD)
+    canvas.draw_rectangle_at(171, 26, 5, 8, CREAM)
+    canvas.draw_line_at(174, 13, 174, 21, INK)
+    canvas.draw_triangle(raylib.Triangle {
+        a: raylib.Vector2 { x: 163.0, y: 25.0 }
+        b: raylib.Vector2 { x: 174.0, y: 17.0 }
+        c: raylib.Vector2 { x: 185.0, y: 25.0 }
+    }, INK)
+    canvas.draw_rectangle_at(149, 28, 15, 1, GOLD)
+    canvas.draw_rectangle_at(183, 28, 10, 1, GOLD)
+    canvas.draw_rectangle_at(187, 69, 16, 12, INK)
+    canvas.draw_rectangle_at(190, 72, 4, 5, GOLD)
+    canvas.draw_rectangle_at(196, 72, 4, 5, CREAM)
+    canvas.draw_triangle(raylib.Triangle {
+        a: raylib.Vector2 { x: 184.0, y: 69.0 }
+        b: raylib.Vector2 { x: 195.0, y: 61.0 }
+        c: raylib.Vector2 { x: 206.0, y: 69.0 }
+    }, INK)
+}
+
+/// Writes a pixel-art postcard as a PNG, without a window, framebuffer or input assets.
+pub fn main() fails { raylib.Image.Error, std.sys.IoError } {
+    provide { raylib.Images, std.sys.Host } {
+        let sky = sunset()?
+        defer raylib.Image.close(move sky)
+        let canvas = raylib.Image.solid(224, 136, SKY)?
+        defer raylib.Image.close(move canvas)
+        canvas.draw_image(sky, 0, 0, raylib.WHITE)?
+        water(mut canvas, sky)?
+        lighthouse(mut canvas)
+        canvas.resize(896, 544, .Nearest)?
+        std.sys.Stdio.write_out(canvas.encode_png()?)?
+    }
+}

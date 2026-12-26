@@ -1,0 +1,27 @@
+namespace raylib
+
+test "the system default is distinct from an explicit arrow" {
+    assert mouse_cursor_code(.Default) == 0
+    assert mouse_cursor_code(.Arrow) == 1
+}
+
+test "text targeting and link cursors map to standard shapes" {
+    assert mouse_cursor_code(.IBeam) == 2
+    assert mouse_cursor_code(.Crosshair) == 3
+    assert mouse_cursor_code(.PointingHand) == 4
+}
+
+test "horizontal and vertical resize cursors use different axes" {
+    assert mouse_cursor_code(.ResizeEW) == 5
+    assert mouse_cursor_code(.ResizeNS) == 6
+}
+
+test "diagonal resize directions keep raylib ordering" {
+    assert mouse_cursor_code(.ResizeNWSE) == 7
+    assert mouse_cursor_code(.ResizeNESW) == 8
+}
+
+test "all-direction and unavailable shapes use the final two cursor slots" {
+    assert mouse_cursor_code(.ResizeAll) == 9
+    assert mouse_cursor_code(.NotAllowed) == 10
+}

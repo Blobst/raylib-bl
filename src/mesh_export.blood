@@ -1,0 +1,31 @@
+namespace raylib
+
+/// Copies the completed native text into an owned vector before any filesystem call.
+priv fn mesh_text(mesh: Mesh, code: bool, name: std.ffi.CStr) -> Vec<u8> needs { Meshes } fails { Mesh.Error } {
+    let encoded = EncodedAsset {}
+    check_mesh(Meshes.encode(mesh.raw, code, name, mut encoded))?
+    let bytes = Vec.filled(encoded.size, 0u8)
+    Meshes.take(encoded, mut bytes)
+    bytes
+}
+
+/// Writes local positions, UVs, normals and one-based triangle faces as Wavefront OBJ.
+/// Use `Model.load_obj(path, .TopLeft)` to reload the unflipped UVs.
+/// Raylib rounds positions and UVs to six decimals and normals to four. No materials are
+/// written. A native workspace above 256 MiB fails before opening the destination.
+/// File replacement is not atomic.
+pub fn Mesh.save_obj(mesh: Mesh, path: str) needs { Meshes, std.sys.Fs } fails { Mesh.Error, std.sys.IoError } {
+    std.sys.Fs.write(path, mesh_text(mesh, false, c"")?)?
+}
+
+/// Writes a C header with counts and vertex arrays, including tangents and indices if present.
+/// Raylib rounds floats to three decimals. Supply an ASCII letter followed by letters, digits
+/// or underscores (63 characters total). The identifier is uppercased, independent of the path.
+/// Encoding uses at most 256 MiB of native workspace. File replacement is not atomic.
+pub fn Mesh.export_code(mesh: Mesh, path: str, name: str)
+    needs { Meshes, std.sys.Fs } fails { Mesh.Error, std.sys.IoError, std.Malformed } {
+    if name.len() > 63 { fail .InvalidName }
+    provide { std.mem.Arena } {
+        std.sys.Fs.write(path, mesh_text(mesh, true, std.ffi.CStr.from_str(name)?)?)?
+    }
+}

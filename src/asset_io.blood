@@ -1,0 +1,9 @@
+namespace raylib
+
+priv const ASSET_BYTES: u64 = 268435456
+
+/// Reads a regular encoded asset once, enforcing the 256 MiB decoder limit before allocation.
+/// Follows symlinks. Oversized and non-regular files fail through the supplied filesystem.
+priv fn read_asset(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read_regular_bounded(path, ASSET_BYTES)?.into_vec()
+}

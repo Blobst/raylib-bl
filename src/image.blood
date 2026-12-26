@@ -1,0 +1,139 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeImage {
+    data: u64 = 0
+    width: i32 = 0
+    height: i32 = 0
+    mipmaps: i32 = 0
+    format: i32 = 0
+}
+
+pub linear struct Image { priv raw: NativeImage }
+
+@derive(Copy, Eq)
+pub enum Image.Error {
+    InvalidSize, TooLarge, Allocation, UnsupportedFormat, BufferTooSmall, OutOfBounds
+    InvalidArgument, Decode, Encode, DefaultFontUnavailable, Unknown(i32)
+}
+
+/// Maps the native image status without discarding an unknown future code.
+priv fn check_image(status: i32) fails { Image.Error } {
+    match status {
+        0 => (),
+        1 => fail .InvalidSize,
+        2 => fail .TooLarge,
+        3 => fail .Allocation,
+        4 => fail .UnsupportedFormat,
+        5 => fail .BufferTooSmall,
+        6 => fail .OutOfBounds,
+        7 => fail .InvalidArgument,
+        8 => fail .Decode,
+        9 => fail .Encode,
+        10 => fail .DefaultFontUnavailable,
+        code => fail .Unknown(code),
+    }
+}
+
+/// Frees every level of the owned CPU image. No graphics context is required.
+/// Register `defer raylib.Image.close(move image)` immediately after creation.
+pub fn Image.close(move image: Image) needs { Images } {
+    let Image { raw } = move image
+    Images.close(raw)
+}
+
+/// Returns the base image dimensions in pixels, without reading native memory.
+pub fn Image.size(image: Image) -> Size {
+    Size { width: image.raw.width, height: image.raw.height }
+}
+
+/// Returns the current integer storage format. Some edits change it.
+pub fn Image.format(image: Image) -> PixelFormat {
+    integer_format(image.raw.format)
+}
+
+/// Decodes one of the seven formats allowed for owned images and textures.
+priv fn integer_format(code: i32) -> PixelFormat {
+    match code {
+        1 => .Grayscale, 2 => .GrayAlpha, 3 => .Rgb565, 4 => .Rgb8,
+        5 => .Rgba5551, 6 => .Rgba4444, _ => .Rgba8,
+    }
+}
+
+/// Counts the base level and all generated mipmaps. Editing invalidates lower levels.
+pub fn Image.mipmaps(image: Image) -> i32 { image.raw.mipmaps }
+
+/// Copies a top-down RGBA slice into a new image. Extra colors are ignored.
+/// Fails on short input, invalid dimensions or allocation failure.
+pub fn Image.from_pixels(width: i32, height: i32, pixels: [Color]) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.from_colors(mut raw, width, height, pixels))?
+    Image { raw }
+}
+
+/// Copies every level into independent storage. Fails if the copy cannot be allocated.
+pub fn Image.duplicate(image: Image) -> Image needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.duplicate(image.raw, mut raw, 0))?
+    Image { raw }
+}
+
+/// Copies one level into an independent image. Zero denotes the base level.
+pub fn Image.level(image: Image, level: i32) -> Image needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.level(image.raw, mut raw, level))?
+    Image { raw }
+}
+
+/// Copies a nonempty pixel rectangle wholly inside the image or fails with `OutOfBounds`.
+pub fn Image.sub_image(image: Image, rect: ClipRect) -> Image needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.sub_image(image.raw, mut raw, rect.x, rect.y, rect.width, rect.height))?
+    Image { raw }
+}
+
+/// Copies a zero-based stored channel to grayscale. GrayAlpha has channels 0 and 1.
+/// A channel absent from this layout fails with `OutOfBounds`.
+pub fn Image.channel(image: Image, index: i32) -> Image needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.channel(image.raw, mut raw, index))?
+    Image { raw }
+}
+
+/// Reads a color at a top-left-based pixel coordinate. Outside coordinates fail.
+/// Like `read_pixels`, this uses raylib's integer scaling for 5- and 6-bit channels.
+pub fn Image.pixel(image: Image, x: i32, y: i32) -> Color needs { Images } fails { Image.Error } {
+    if x < 0 || y < 0 || x >= image.raw.width || y >= image.raw.height { fail .OutOfBounds }
+    Images.color(image.raw, x, y)
+}
+
+/// Copies base-level RGBA colors in row order. A short buffer fails without writes.
+/// RGBA8 needs no scratch allocation; conversion of other formats can fail to allocate.
+pub fn Image.read_pixels(image: Image, mut pixels: [Color]) needs { Images } fails { Image.Error } {
+    check_image(Images.read(image.raw, mut pixels))?
+}
+
+/// Copies base-level bytes in native order without format conversion or row padding.
+/// Short output fails before writing. Excess space is left unchanged.
+pub fn Image.read_bytes(image: Image, mut bytes: [u8]) needs { Images } fails { Image.Error } {
+    check_image(Images.bytes(image.raw, mut bytes))?
+}
+
+/// Writes distinct nontransparent colors in first-seen order until the slice is full.
+/// Returns the number written. Empty output or failed scratch allocation raises an error.
+pub fn Image.palette(image: Image, mut colors: [Color]) -> u64 needs { Images } fails { Image.Error } {
+    let count = 0i32
+    check_image(Images.palette(image.raw, mut colors, mut count))?
+    count.to_u64()
+}
+
+/// Finds the smallest box enclosing alpha strictly greater than a threshold in 0..1.
+/// Returns `None` if no pixels qualify. The native scan allocates temporary RGBA storage.
+pub fn Image.alpha_border(image: Image, threshold: f32) -> Option<ClipRect>
+    needs { Images } fails { Image.Error } {
+    let rect = Rectangle { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+    check_image(Images.border(image.raw, threshold, mut rect))?
+    if rect.width == 0.0 { return .None }
+    .Some(ClipRect { x: rect.x.to_i32(), y: rect.y.to_i32(), width: rect.width.to_i32(), height: rect.height.to_i32() })
+}

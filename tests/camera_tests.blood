@@ -1,0 +1,122 @@
+namespace raylib
+
+test "the default camera leaves a fractional position unchanged" {
+    provide { CameraMath } {
+        let screen = Camera2D {}.world_to_screen(Vector2 { x: -8.25, y: 14.5 })?
+        assert screen.x == -8.25 && screen.y == 14.5
+    }
+}
+
+test "the camera target lands on the offset regardless of zoom" {
+    provide { CameraMath } {
+        let camera = Camera2D {
+            offset: Vector2 { x: 23.5, y: 18.25 }
+            target: Vector2 { x: -3.25, y: 4.5 }
+            zoom: 1.5
+        }
+        let screen = camera.world_to_screen(camera.target)?
+        assert screen.x == 23.5 && screen.y == 18.25
+    }
+}
+
+test "a positive quarter turn maps right to down" {
+    provide { CameraMath } {
+        let camera = Camera2D { rotation: 90.0, zoom: 2.5 }
+        let screen = camera.world_to_screen(Vector2 { x: 4.0, y: 0.0 })?
+        assert screen.x.abs() < 0.00001 && (screen.y - 10.0).abs() < 0.00001
+    }
+}
+
+test "screen to world undoes translation scale and rotation around the target" {
+    provide { CameraMath } {
+        let camera = Camera2D {
+            offset: Vector2 { x: 20.0, y: -16.0 }
+            target: Vector2 { x: -3.5, y: 1.25 }
+            rotation: 90.0
+            zoom: 2.0
+        }
+        let world = camera.screen_to_world(Vector2 { x: 14.0, y: -8.0 })?
+        assert (world.x - 0.5).abs() < 0.00001 && (world.y - 4.25).abs() < 0.00001
+    }
+}
+
+test "negative zoom reverses both axes" {
+    provide { CameraMath } {
+        let camera = Camera2D { zoom: -2.0 }
+        let world = camera.screen_to_world(Vector2 { x: 7.0, y: -1.5 })?
+        assert world.x == -3.5 && world.y == 0.75
+    }
+}
+
+test "zero zoom is rejected before matrix inversion" {
+    provide { CameraMath } {
+        let camera = Camera2D { zoom: 0.0 }
+        let result = try camera.screen_to_world(camera.offset)
+        assert result is .Err(.InvalidZoom)
+    }
+}
+
+test "zoom that would underflow the determinant is rejected" {
+    let result = try check_camera(Camera2D { zoom: std.f32.MIN_POSITIVE })
+    assert result is .Err(.InvalidZoom)
+}
+
+test "zoom that would overflow the determinant is rejected" {
+    let result = try check_camera(Camera2D { zoom: std.f32.MAX })
+    assert result is .Err(.InvalidZoom)
+}
+
+test "NaN rotation cannot reach the renderer" {
+    let result = try check_camera(Camera2D { rotation: std.f32.NAN })
+    assert result is .Err(.NonFinite)
+}
+
+test "a projection that overflows fails instead of returning infinity" {
+    provide { CameraMath } {
+        let camera = Camera2D { zoom: 2.0 }
+        let result = try camera.world_to_screen(Vector2 { x: std.f32.MAX, y: 1.0 })
+        assert result is .Err(.NonFinite)
+    }
+}
+
+test "the default camera returns a four by four identity matrix" {
+    provide { CameraMath } {
+        let m = Camera2D {}.matrix()?
+        for row in 0..4 {
+            for column in 0..4 {
+                let expected = if row == column { 1.0f32 } else { 0.0f32 }
+                assert m.rows[row][column] == expected
+            }
+        }
+    }
+}
+
+test "camera translation occupies the last column rather than the last row" {
+    provide { CameraMath } {
+        let camera = Camera2D {
+            offset: Vector2 { x: 12.25, y: -3.5 }
+            target: Vector2 { x: -5.0, y: 7.25 }
+            zoom: 2.0
+        }
+        let m = camera.matrix()?
+        assert m.rows[0][3] == 22.25 && m.rows[1][3] == -18.0
+        assert m.rows[3][0] == 0.0 && m.rows[3][1] == 0.0
+    }
+}
+
+test "the camera matrix maps positive X to positive Y for a clockwise quarter turn" {
+    provide { CameraMath } {
+        let camera = Camera2D { rotation: 90.0, zoom: 1.25 }
+        let m = camera.matrix()?
+        assert (m.rows[1][0] - 1.25).abs() < 0.00001
+        assert (m.rows[0][1] + 1.25).abs() < 0.00001
+    }
+}
+
+test "overflowing camera translation cannot escape in a matrix" {
+    provide { CameraMath } {
+        let camera = Camera2D { target: Vector2 { x: std.f32.MAX, y: 0.0 }, zoom: 2.0 }
+        let result = try camera.matrix()
+        assert result is .Err(.NonFinite)
+    }
+}

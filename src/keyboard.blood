@@ -1,0 +1,112 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Key {
+    Space, Apostrophe, Comma, Minus, Period, Slash
+    Zero, One, Two, Three, Four, Five, Six, Seven, Eight, Nine
+    Semicolon, Equal
+    A, B, C, D, E, F, G, H, I, J, K, L, M
+    N, O, P, Q, R, S, T, U, V, W, X, Y, Z
+    LeftBracket, Backslash, RightBracket, Grave
+    Escape, Enter, Tab, Backspace, Insert, Delete
+    Right, Left, Down, Up, PageUp, PageDown, Home, End
+    CapsLock, ScrollLock, NumLock, PrintScreen, Pause
+    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12
+    Keypad0, Keypad1, Keypad2, Keypad3, Keypad4
+    Keypad5, Keypad6, Keypad7, Keypad8, Keypad9
+    KeypadDecimal, KeypadDivide, KeypadMultiply, KeypadSubtract
+    KeypadAdd, KeypadEnter, KeypadEqual
+    LeftShift, LeftControl, LeftAlt, LeftSuper
+    RightShift, RightControl, RightAlt, RightSuper, Menu
+}
+
+/// Maps the desktop keys in raylib 6.2 to their GLFW-compatible codes.
+priv fn key_code(key: Key) -> i32 {
+    match key {
+        .Space => 32, .Apostrophe => 39, .Comma => 44, .Minus => 45,
+        .Period => 46, .Slash => 47,
+        .Zero => 48, .One => 49, .Two => 50, .Three => 51, .Four => 52,
+        .Five => 53, .Six => 54, .Seven => 55, .Eight => 56, .Nine => 57,
+        .Semicolon => 59, .Equal => 61,
+        .A => 65, .B => 66, .C => 67, .D => 68, .E => 69, .F => 70,
+        .G => 71, .H => 72, .I => 73, .J => 74, .K => 75, .L => 76,
+        .M => 77, .N => 78, .O => 79, .P => 80, .Q => 81, .R => 82,
+        .S => 83, .T => 84, .U => 85, .V => 86, .W => 87, .X => 88,
+        .Y => 89, .Z => 90,
+        .LeftBracket => 91, .Backslash => 92, .RightBracket => 93, .Grave => 96,
+        .Escape => 256, .Enter => 257, .Tab => 258, .Backspace => 259,
+        .Insert => 260, .Delete => 261,
+        .Right => 262, .Left => 263, .Down => 264, .Up => 265,
+        .PageUp => 266, .PageDown => 267, .Home => 268, .End => 269,
+        .CapsLock => 280, .ScrollLock => 281, .NumLock => 282,
+        .PrintScreen => 283, .Pause => 284,
+        .F1 => 290, .F2 => 291, .F3 => 292, .F4 => 293, .F5 => 294, .F6 => 295,
+        .F7 => 296, .F8 => 297, .F9 => 298, .F10 => 299, .F11 => 300, .F12 => 301,
+        .Keypad0 => 320, .Keypad1 => 321, .Keypad2 => 322, .Keypad3 => 323,
+        .Keypad4 => 324, .Keypad5 => 325, .Keypad6 => 326, .Keypad7 => 327,
+        .Keypad8 => 328, .Keypad9 => 329, .KeypadDecimal => 330,
+        .KeypadDivide => 331, .KeypadMultiply => 332, .KeypadSubtract => 333,
+        .KeypadAdd => 334, .KeypadEnter => 335, .KeypadEqual => 336,
+        .LeftShift => 340, .LeftControl => 341, .LeftAlt => 342, .LeftSuper => 343,
+        .RightShift => 344, .RightControl => 345, .RightAlt => 346, .RightSuper => 347,
+        .Menu => 348,
+    }
+}
+
+/// Returns whether the key changed from up to down at the last event poll.
+pub fn Window.is_key_pressed(window: Window, key: Key) -> bool needs { Input } {
+    Input.is_key_pressed(key_code(key))
+}
+
+/// Returns whether GLFW reported a repeat during the last poll, excluding the initial press.
+pub fn Window.is_key_pressed_repeat(window: Window, key: Key) -> bool needs { Input } {
+    Input.is_key_pressed_repeat(key_code(key))
+}
+
+/// Returns whether the key was held down at the last event poll.
+pub fn Window.is_key_down(window: Window, key: Key) -> bool needs { Input } {
+    Input.is_key_down(key_code(key))
+}
+
+/// Returns whether the key changed from down to up at the last event poll.
+pub fn Window.is_key_released(window: Window, key: Key) -> bool needs { Input } {
+    Input.is_key_released(key_code(key))
+}
+
+/// Returns whether the key was up at the last event poll.
+pub fn Window.is_key_up(window: Window, key: Key) -> bool needs { Input } {
+    Input.is_key_up(key_code(key))
+}
+
+/// Converts a disabled shortcut to raylib's null key.
+priv fn exit_key_code(key: Option<Key>) -> i32 {
+    match key {
+        .Some(k) => key_code(k),
+        .None => 0,
+    }
+}
+
+/// Changes the key that requests a close on its next press. Escape is the initial shortcut.
+/// None disables keyboard exit. The window manager's close button still works.
+pub fn Window.set_exit_key(mut window: Window, key: Option<Key>) needs { Input } {
+    Input.set_exit_key(exit_key_code(key))
+}
+
+/// Validates and owns a length-delimited key or device name before its buffer is reused.
+priv fn decode_input_name(bytes: [u8], length: u64) -> Option<str> fails { std.Malformed } {
+    if length == 0 { return .None }
+    if length > bytes.len() { fail std.Malformed { at: bytes.len() } }
+    .Some(std.text.from_utf8_slice(bytes[0..length])?)
+}
+
+/// Returns the printable, unmodified name of a physical key on the current layout.
+/// A key without a name (including Space and Escape) returns None. The owned name
+/// survives later layout changes and window close. GLFW and UTF-8 errors propagate.
+pub fn Window.key_name(window: Window, key: Key) -> Option<str>
+    needs { Input, Diagnostics } fails { GlfwError, std.Malformed } {
+    let bytes = [0u8; 4]
+    let code = 0i32
+    let length = Input.key_name(key_code(key), mut bytes, mut code)
+    check_glfw(code)?
+    decode_input_name(bytes, length)?
+}

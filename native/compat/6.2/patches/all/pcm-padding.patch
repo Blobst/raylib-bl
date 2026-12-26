@@ -1,0 +1,16 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -2467,5 +2467,5 @@
+     if (totalFramesRemaining > 0)
+     {
+-        memset((unsigned char *)framesOut + (framesRead*frameSizeInBytes), 0, totalFramesRemaining*frameSizeInBytes);
++        memset((unsigned char *)framesOut + (framesRead*frameSizeInBytes), (audioBuffer->converter.formatIn == ma_format_u8)? 128 : 0, totalFramesRemaining*frameSizeInBytes);
+ 
+         // For static buffers, fill the remaining frames with silence for safety, but don't report those
+@@ -2764,5 +2764,5 @@
+                 ma_uint32 leftoverFrameCount = subBufferSizeInFrames - framesToWrite;
+ 
+-                if (leftoverFrameCount > 0) memset(subBuffer + bytesToWrite, 0, leftoverFrameCount*stream.channels*(stream.sampleSize/8));
++                if (leftoverFrameCount > 0) memset(subBuffer + bytesToWrite, (stream.sampleSize == 8)? 128 : 0, leftoverFrameCount*stream.channels*(stream.sampleSize/8));
+ 
+                 stream.buffer->isSubBufferProcessed[subBufferToUpdate] = false;

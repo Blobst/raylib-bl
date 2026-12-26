@@ -1,0 +1,19 @@
+namespace raylib
+
+test "source-alpha addition and straight addition use different factors" {
+    assert blend_code(.Additive) == 1
+    assert blend_code(.AddColors) == 3
+}
+
+test "premultiplied input does not reuse the default alpha factors" {
+    assert blend_code(.Alpha) == 0
+    assert blend_code(.Premultiplied) == 5
+}
+
+test "subtraction uses the source minus destination equation" {
+    assert blend_code(.SubtractColors) == 4
+}
+
+test "multiplication selects the destination color factor" {
+    assert blend_code(.Multiplied) == 2
+}

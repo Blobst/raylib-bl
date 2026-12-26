@@ -1,0 +1,31 @@
+--- a/src/rtextures.c
++++ b/src/rtextures.c
+@@ -3557,5 +3557,6 @@
+ 
+     // Calculate fixed-point increment for shorter length
+-    int decInc = (longLen == 0)? 0 : (shortLen << 16)/longLen;
++    // raylib-bl: Negative slopes cannot be shifted left and long lines need wider accumulators.
++    long long decInc = (longLen == 0)? 0 : (shortLen*65536LL)/longLen;
+ 
+     // Draw the line pixel by pixel
+@@ -3564,5 +3565,5 @@
+         // If line is more vertical, iterate over y-axis
+ 		// Init j with 0.5 in 16-bit fixed point (1 << 15) for better rounding.
+-        for (int i = 0, j = (1 << 15); i != endVal; i += sgnInc, j += decInc)
++        for (long long i = 0, j = (1 << 15); i != endVal; i += sgnInc, j += decInc)
+         {
+             // Calculate pixel position and draw it
+@@ -3573,5 +3574,5 @@
+     {
+         // If line is more horizontal, iterate over x-axis
+-        for (int i = 0, j = (1 << 15); i != endVal; i += sgnInc, j += decInc)
++        for (long long i = 0, j = (1 << 15); i != endVal; i += sgnInc, j += decInc)
+         {
+             // Calculate pixel position and draw it
+@@ -3765,4 +3766,6 @@
+ 
+     // Calculate the inverse of the sum of the barycentric coordinates for normalization
++    // raylib-bl: Degenerate triangles have no interpolable area.
++    if (w1Row + w2Row + w3Row <= 0) return;
+     float wInvSum = 255.0f/(w1Row + w2Row + w3Row);
+ 

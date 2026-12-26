@@ -1,0 +1,679 @@
+<div align="center">
+
+# raylib-bl
+
+[![CI](https://github.com/Firgeis/raylib-bl/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Firgeis/raylib-bl/actions/workflows/ci.yml)
+
+**Make 2D and 3D games in [Blood](https://blood-lang.org) with [raylib](https://www.raylib.com/).**
+
+[Get started](#get-started) · [Backends](#backends) · [Use in your project](#use-in-your-project) · [Collision Lab](#collision-lab) · [Camera Lab](#camera-lab) · [Spline Lab](#spline-lab) · [Color Lab](#color-lab) · [Image Lab](#image-lab) · [Sprite Lab](#sprite-lab) · [Font Lab](#font-lab) · [Window Lab](#window-lab) · [Gamepad Lab](#gamepad-lab) · [Audio Lab](#audio-lab) · [Shader Lab](#shader-lab) · [Picking Lab](#picking-lab) · [Mesh Lab](#mesh-lab) · [Material Lab](#material-lab) · [Model Lab](#model-lab) · [Animation Lab](#animation-lab) · [Replay Lab](#replay-lab) · [Examples](#examples) · [Your first window](#your-first-window) · [API reference](#api-reference)
+
+</div>
+
+raylib-bl is a set of "handwritten" bindings for raylib 6.2 for the blood language. See the [release notes](CHANGELOG.md) for changes and known limits.
+
+## Get started
+
+You'll need [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23), Clang 16 or newer, GNU Make, Git, tar and GNU coreutils. The Makefile uses `cc` for the C code. For the default build, install the development packages for X11, Xrandr, Xi, Xinerama and Xcursor. For native Wayland or rendering without a display, see [Backends](#backends).
+
+The [workspace](workspace.blood) pins Blood 0.0.23. If you use another version elsewhere, run `blood toolchain install 0.0.23` outside this checkout to install it alongside your default.
+
+From the root of this repository, run:
+
+```sh
+git clone --branch 6.2 --depth 1 https://github.com/raysan5/raylib.git ../raylib
+make examples
+./.native/collision-lab
+```
+
+If you already have raylib, skip the clone and use `make examples RAYLIB_REPO=/path/to/raylib`. The [Makefile](Makefile) reads the 6.2 commit from that repository without changing your checkout. It keeps a pristine source copy and builds each backend with its own [compatibility fixes](native/compat/6.2/README.md).
+
+## Backends
+
+Choose a backend when you build. The three windowed builds use GLFW and OpenGL 3.3. The same Blood program works on all three.
+
+| Command | Runs on | Development packages |
+|---|---|---|
+| `make examples` or `make examples BACKEND=x11` | X11 or XWayland | X11, Xrandr, Xi, Xinerama, Xcursor |
+| `make examples BACKEND=wayland` | Native Wayland | Wayland, `wayland-scanner`, xkbcommon |
+| `make examples BACKEND=desktop` | X11 and Wayland in one executable | Both sets above |
+| `make examples BACKEND=memory` | A software framebuffer | No window system or GPU required |
+
+With `BACKEND=desktop`, GLFW chooses the display protocol when you open the window. Call `window.backend()` to see which one it chose. XWayland reports `.X11`.
+
+For your own program, run `make native BACKEND=wayland`, for example, before `blood build` or `blood run`. You can switch backends without cleaning. A plain `make native` selects X11 again.
+
+## Use in your project
+
+The Blood package is called `raylib`. Run `blood --version` in your application to check that it uses 0.0.23. To pin it there, run `blood toolchain use 0.0.23` from your application root. The native archive is built from source, not shipped in Git. Use the same revision for the Blood package and the C code.
+
+**In a workspace**, put a checkout of these bindings next to your program. For example, if the two directories are `game` and `raylib-bl`, use `Workspace { members: ["game", "raylib-bl"] }` in `workspace.blood`. Add `Dep { name: "raylib", allow_ffi: true }` to `game/package.blood`. From the workspace root:
+
+```sh
+make -C raylib-bl native RAYLIB_REPO=/path/to/raylib
+blood run game.main
+```
+
+**As a Git dependency**, set `RAYLIB_BL_URL` to the bindings repository and `RAYLIB_BL_REV` to its full commit ID. Add the dependency once and commit your `package.lock`:
+
+```sh
+blood pkg add "$RAYLIB_BL_URL" --name raylib --rev "$RAYLIB_BL_REV" --allow-ffi --caps Fs
+```
+
+Blood fetches the sources but doesn’t run Make. From your project root, build the native archive after fetching or changing the dependency. The `cached:` line in `blood pkg info` gives the locked package directory. The following commands use POSIX `sed` to read that line and write the archive to your project’s `.native` directory without changing the cache:
+
+```sh
+blood pkg fetch
+dep=$(blood --no-color pkg info raylib | sed -n 's/^  cached: //p')
+make -B -f "${dep:?Missing package cache path}/Makefile" native RAYLIB_REPO=/path/to/raylib
+LIBRARY_PATH="$PWD/.native" blood run game.main
+```
+
+Replace `game.main` with your entry point. Set `LIBRARY_PATH` for each build or run that links the Git dependency.
+
+## Collision Lab
+
+Move the box with **WASD** or the **arrow keys**. The circle follows the mouse. Scroll to resize it and click to pin it in place. When the shapes touch, the circle turns coral.
+
+<a href="examples/collision_lab.blood"><img src="docs/assets/collision-lab.png" alt="Collision Lab showing a coral circle touching the corner of a blue rectangle. A white dot marks the closest point on the box." width="640"></a>
+
+## Camera Lab
+
+Drag the map to pan. Scroll to zoom in on the station under your pointer. Hold **Q** or **E** to rotate the map, then press **R** to reset the view. The labels stay upright as the routes turn.
+
+<a href="examples/camera_lab.blood"><img src="docs/assets/camera-lab.png" alt="Camera Lab showing three colored transit routes meeting at Central, with station labels and a strip of controls below the map." width="640"></a>
+
+## Spline Lab
+
+Drag the orange handles to reshape the curve. Press **1** through **5** to compare a straight line, a B-spline, a Catmull–Rom spline and two Bézier curves. Press **Space** to pause the gold marker or **R** to reset the handles.
+
+<a href="examples/spline_lab.blood"><img src="docs/assets/spline-lab.png" alt="Spline Lab showing a gold marker on a mint cubic Bézier curve. Dashed lines join four orange control points." width="640"></a>
+
+## Color Lab
+
+Drag in the color field to pick a shade or along the rainbow strip to change its hue. Press **1** for RGB565, **2** for RGBA4444 or **3** for grayscale. Compare the original and stored colors, then look for banding in the two ramps. Press **R** to reset.
+
+<a href="examples/color_lab.blood"><img src="docs/assets/color-lab.png" alt="Color Lab comparing a cyan swatch and gradient with their grayscale equivalents. A 256 by 256 grayscale image takes 64 KiB." width="640"></a>
+
+## Image Lab
+
+Draw a lighthouse at sunset without opening a window. [Image Lab](examples/image_lab.blood) flips a copy of the sky, shifts rows to make ripples and scales up the finished image with nearest-neighbor sampling.
+
+```sh
+make examples BACKEND=memory
+./.native/image-lab > lighthouse.png
+```
+
+<a href="examples/image_lab.blood"><img src="docs/assets/image-lab.png" alt="A striped lighthouse above the water at sunset. The sun and purple hills are reflected in broken bands of light." width="640"></a>
+
+## Sprite Lab
+
+Watch the fox run through the forest. Press **Space** to pause or resume, or use the **left and right arrows** to step through the eight poses. Press **M** to mirror the fox and **F** to switch between point and bilinear filtering. The strip below shows the original sprite sheet.
+
+<a href="examples/sprite_lab.blood"><img src="docs/assets/sprite-lab.png" alt="A pixel-art fox running through a forest at dusk. A mint bar marks the current pose in the eight-frame sprite sheet below." width="640"></a>
+
+## Font Lab
+
+Press **Space** to switch between Café, Niño and Élan. Hold **Left** or **Right** to change the letter spacing, **Q** or **E** to rotate the word, and **R** to reset. The cards show each letter’s Unicode value in decimal and how far the pen moves before adding spacing.
+
+<a href="examples/font_lab.blood"><img src="docs/assets/font-lab.png" alt="Font Lab showing Café in mint, tilted above four cards with the letters, their codepoints and advances in pixels." width="640"></a>
+
+## Window Lab
+
+Resize the window to compare drawing coordinates with framebuffer pixels. Use the **arrow keys** to select a display, **F** to go fullscreen there or return to the window, and **C** to copy the selected display’s name, resolution and refresh rate.
+
+<a href="examples/window_lab.blood"><img src="docs/assets/window-lab.png" alt="Window Lab on Wayland. Two monitor previews show the selected 1280 by 800 display in mint and the other display in blue." width="640"></a>
+
+## Gamepad Lab
+
+Press **1** through **4** to select a controller. Move the sticks, squeeze the triggers and press buttons to see them light up. No gamepad? Click, hold, drag or swipe with the mouse in the grid to try the gesture recognizer.
+
+<a href="examples/gamepad_lab.blood"><img src="docs/assets/gamepad-lab.png" alt="Gamepad Lab with a virtual controller in slot 2. The right trigger and three buttons are active. An orange line traces a mouse drag across the grid." width="640"></a>
+
+## Audio Lab
+
+Press **Space** to play [the opening of Bach’s Prelude in C major, BWV 846](examples/assets/bach-bwv846.ogg). At 72 BPM the first three bars last exactly ten seconds. Bar four repeats the opening figure, so the music leads naturally back to the start.
+
+```sh
+./.native/audio-lab examples/assets/bach-bwv846.ogg
+```
+
+Run without a file for the silent demo, or pass your own trusted audio file. Files start paused. Press **Space** to play or pause, click the timeline to seek, and press **M** to compare stereo with mono. The **left and right arrows** pan the sound. The **up and down arrows** change its volume.
+
+<a href="examples/audio_lab.blood"><img src="docs/assets/audio-lab.png" alt="Audio Lab showing a striped cassette, a playback timeline and stereo meters. The silent demo uses no speakers." width="640"></a>
+
+## Shader Lab
+
+Drag the divider to compare a sunset with its [fragment shader](examples/assets/skyline.fs) on the right. Press **1–4** for Night, Pixel, Wave or Edges. **Space** pauses the water and **R** resets the view.
+
+<a href="examples/shader_lab.blood"><img src="docs/assets/shader-lab.png" alt="Shader Lab splits a skyline and its reflection between a pink sunset on the left and a blue night scene on the right." width="640"></a>
+
+## Picking Lab
+
+Point at a building to see its name. Click to pin the selection, then hold **Q** or **E** to orbit the island. Press **P** to switch between orthographic and perspective views. Click again to release or press **R** to reset.
+
+<a href="examples/picking_lab.blood"><img src="docs/assets/picking-lab.png" alt="Picking Lab shows a striped lighthouse picked out by a white wireframe on an island with three cottages, pine trees and a pier." width="640"></a>
+
+## Mesh Lab
+
+Sculpt an island from a flat mesh. Drag with the **left mouse button** to raise the terrain or the **right mouse button** to lower it. The colored bands follow the elevation under the pointer. Press **R** to reset.
+
+<a href="examples/mesh_lab.blood"><img src="docs/assets/mesh-lab.png" alt="Mesh Lab shows a contour map of two snowcapped peaks, sandy shores and a channel. A ring marks the current brush position." width="640"></a>
+
+## Material Lab
+
+Drag the gold pin to move a ripple through 493 tiles. Press **1** for Tide or **2** for Ember, **Space** to pause and **R** to reset. All the tiles share one cube mesh. The two materials use the same shader and different color palettes.
+
+<a href="examples/material_lab.blood"><img src="docs/assets/material-lab.png" alt="Material Lab shows blue and turquoise columns rising in concentric waves around a gold pin." width="640"></a>
+
+## Model Lab
+
+Orbit the windmill with **Q** and **E**. Press **W** to see the triangles, **Space** to stop the sails and **R** to reset. The [hill and sails](examples/assets/windmill) are separate OBJ files, so the sails can turn without moving the tower.
+
+<a href="examples/model_lab.blood"><img src="docs/assets/model-lab.png" alt="Model Lab shows a cream windmill with a red roof, four striped sails, pine trees and a path across a grassy island." width="640"></a>
+
+## Animation Lab
+
+Hold **A** or **D** to blend between the [koi’s](examples/assets/koi.glb) slow glide and quick dash. Press **B** to see the eight joints that bend its body and tail. **Space** pauses the clock so you can try different blends at the same instant. **R** resets the scene.
+
+<a href="examples/animation_lab.blood"><img src="docs/assets/animation-lab.png" alt="Animation Lab shows an orange and white koi in a pond, with eight joints marked along its spine." width="640"></a>
+
+## Replay Lab
+
+Press **R** to start recording. Move the mouse to draw a ribbon and hold the left button to turn it coral. Press **R** again to stop, then **Space** to play or stop the recording. The lab records all supported input, including key presses, for up to 600 frames. Only the pointer drives the ribbon.
+
+Press **S** to write `replay.rae` in the current directory, replacing any previous file. To load a recording, drop one file onto the window and press **Enter**. The lab checks the contents, not the filename.
+
+<a href="examples/replay_lab.blood"><img src="docs/assets/replay-lab.png" alt="Replay Lab traces a mint and coral figure eight with a pointer and shows the current frame on a timeline." width="640"></a>
+
+## Examples
+
+`make examples` builds Image Lab and all twenty windowed programs. Follow the links to read the source.
+
+| Example | Run | Try it |
+|---|---|---|
+| [Basic window](examples/basic_window.blood) | `./.native/basic-window` | Change the greeting or the background color. |
+| [Keyboard input](examples/input_keys.blood) | `./.native/input-keys` | Move the ball with the arrow keys. |
+| [Collision Lab](examples/collision_lab.blood) | `./.native/collision-lab` | Pin the circle and move the box. The white dot marks the nearest point in the box. |
+| [Camera Lab](examples/camera_lab.blood) | `./.native/camera-lab` | Pan, zoom and rotate a transit map inside a fixed panel. |
+| [Pointer Lab](examples/pointer_lab.blood) | `./.native/pointer-lab` | Scroll to resize the grid. Press H to hide the pointer, L to lock it or C to center it. |
+| [Spline Lab](examples/spline_lab.blood) | `./.native/spline-lab` | Drag a control point and watch the marker follow the new path. |
+| [Color Lab](examples/color_lab.blood) | `./.native/color-lab` | Pick a shade and compare how three pixel formats store it. |
+| [Sprite Lab](examples/sprite_lab.blood) | `./.native/sprite-lab` | Step through a hand-drawn animation and change how the scene scales up. |
+| [Font Lab](examples/font_lab.blood) | `./.native/font-lab` | Run from the repository root to load the bundled Comfortaa font. |
+| [Window Lab](examples/window_lab.blood) | `./.native/window-lab` | Select a monitor and switch between fullscreen and windowed mode. |
+| [Gamepad Lab](examples/gamepad_lab.blood) | `./.native/gamepad-lab` | Check a controller’s layout or trace mouse gestures without one. |
+| [Audio Lab](examples/audio_lab.blood) | `./.native/audio-lab examples/assets/bach-bwv846.ogg` | Play the Bach loop or pass your own WAV, Ogg Vorbis, MP3 or FLAC file. |
+| [Shader Lab](examples/shader_lab.blood) | `./.native/shader-lab` | Run from the repository root and drag to compare four effects on a render texture. |
+| [Picking Lab](examples/picking_lab.blood) | `./.native/picking-lab` | Select a building with a ray and orbit the island. |
+| [Mesh Lab](examples/mesh_lab.blood) | `./.native/mesh-lab` | Raise peaks and carve channels in a textured mesh. |
+| [Material Lab](examples/material_lab.blood) | `./.native/material-lab` | Move a ripple through hundreds of instances of one cube. |
+| [Model Lab](examples/model_lab.blood) | `./.native/model-lab` | Run from the repository root to orbit the windmill and inspect its wireframe. |
+| [Animation Lab](examples/animation_lab.blood) | `./.native/animation-lab` | Run from the repository root to blend two swim cycles and inspect the skeleton. |
+| [Replay Lab](examples/replay_lab.blood) | `./.native/replay-lab` | Record a pointer trail, save it and drop the file back onto the window. |
+| [Text input](examples/text_input.blood) | `./.native/text-input` | Type a name. Press Enter to submit, Esc to clear or F10 to quit. |
+
+Pointer Lab shows the shortcut keys for your keyboard layout. On native Wayland, you can move a locked pointer’s virtual position, but the compositor controls the free pointer.
+
+In the windowed examples, **Esc** quits every program except Text input. **F12** saves a screenshot in the directory you started the program from. The first file is `screenshot000.png`. A new screenshot can overwrite an existing file.
+
+### Render without a display
+
+The [framebuffer example](examples/framebuffer.blood) draws a postcard and writes it to standard output as a PPM image:
+
+```sh
+make examples BACKEND=memory
+./.native/framebuffer > postcard.ppm
+```
+
+Use `raylib.Headless` and `Framebuffer.open` instead of `raylib.Desktop` and `Window.open`. Inside `buffer.draw`, use the same `Frame` methods as in a window. Call `buffer.read_pixels(mut pixels)` to copy the result into a slice of `Color`, starting at the top left. No input is polled and no screenshot is saved.
+
+## Your first window
+
+This program draws a blue ball under the mouse pointer. Hold the left button to turn it gold.
+
+The package is called `raylib`. To try it in this workspace, add `"game"` to `members` in [workspace.blood](workspace.blood) and create these two files.
+
+`game/package.blood`:
+
+```rust
+Package {
+    name: "game"
+    deps: [Dep { name: "raylib", allow_ffi: true }]
+}
+```
+
+`game/main.blood`:
+
+```rust
+namespace game
+
+pub fn main() fails { raylib.Window.OpenError, std.Malformed, raylib.Frame.ScreenshotError } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(800, 450, "Follow the mouse")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+
+        while !window.should_close() {
+            let center = window.mouse_position()
+            let pressed = window.is_mouse_button_down(.Left)
+            let color = if pressed { raylib.GOLD } else { raylib.SKYBLUE }
+
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(raylib.RAYWHITE)
+            frame.draw_circle(center, 32.0, color)
+        }
+    }
+}
+```
+
+Build the native library and run the program from the workspace root:
+
+```sh
+make native
+blood run game.main
+```
+
+Read input before you start drawing. A frame borrows the window until `Frame.finish` presents it and polls for new input. The two `defer` lines make sure each frame finishes at the end of its loop iteration and the window closes when `main` returns.
+
+## API reference
+
+Run these commands to browse the bindings or look up a single function:
+
+```sh
+blood map --sig --docs 'raylib.*'
+blood show raylib.Window.open
+```
+
+File loaders use `std.sys.Fs` and follow symbolic links to regular files. Use trusted assets. Oversized files and non-regular inputs fail with `std.sys.IoError`. Images, fonts, audio, glTF, GLB and individual model buffers or maps have a 256 MiB read limit per file. OBJ parsing accepts up to 64 MiB, and material libraries and recordings up to 4 MiB each. These are not limits on total decoded memory.
+
+Save and export methods encode the data before opening the destination. A write error can leave a partial file. If you need to keep a previous version, write to a temporary file in the same directory and rename it after a successful save. For `image.export_code`, `mesh.export_code` and `wave.export_code`, choose a name such as `hero_2`: an ASCII letter followed by letters, digits or underscores, up to 63 characters in all. The name becomes the uppercase prefix in the C header, independent of the file path.
+
+Use `raylib.Desktop` for a single window on the main thread. If a window fails to open, `raylib.Diagnostic.next()` lets you read the messages from raylib and GLFW.
+
+You can also work without a window or framebuffer. Use `provide { raylib.Collision }` for [collision checks](src/collision.blood), `raylib.CameraMath` for [camera conversions](src/camera.blood) or `raylib.SplineMath` to [sample points on a curve](src/spline.blood).
+
+Use `raylib.ColorMath` to [convert and blend colors](src/color.blood) or [read and write pixels](src/pixels.blood). Both `Desktop` and `Headless` include it. `Color.from_hex` takes `0xRRGGBBAA`, with alpha last. `PixelFormat.data_size` counts bytes for one level in any of the 24 formats. You can read individual pixels in the 13 uncompressed formats and write them in the seven integer formats.
+
+### Windows, monitors and the clipboard
+
+Use `Window.open_with` instead of `Window.open` to make a resizable window. Set [size limits](src/window_controls.blood) and change modes between frames. For example, inside `provide { raylib.Desktop }`:
+
+```rust
+let window = raylib.Window.open_with(800, 450, "My game", raylib.Window.Options {
+    resizable: true, high_dpi: true
+})?
+defer raylib.Window.close(move window)
+window.set_min_size(400, 225)?
+if window.current_monitor()? is .Some(index) {
+    let display = window.monitor(index)?
+    window.set_title("My game on ${display.name}")?
+}
+```
+
+A [monitor](src/monitor.blood) is a snapshot. Ask for the current index again after polling events: monitors can disconnect, and a Wayland window may not have an output yet. On Wayland, the compositor controls window placement, icons, opacity and always-on-top behavior. Unsupported requests fail with `Window.Error.Unsupported`. You can still select a fullscreen monitor.
+
+[Clipboard](src/clipboard.blood) access is part of `Desktop`, not `Headless`. Call `window.set_clipboard_text(text)?` to copy UTF-8. `window.clipboard_text()?` and `window.clipboard_image()?` return `None` when that format isn’t offered. Read only trusted PNGs and close each returned `Image`. Wayland requires keyboard focus. Reads can wait up to one second for the other application, so paste on demand rather than every frame.
+
+### File drops
+
+Call [`window.take_dropped_files()?`](src/drops.blood) before drawing to take the latest drop on X11 or Wayland. It returns an empty vector if nothing is waiting. Another drop replaces an unread one. `window.has_dropped_files()` checks for a pending batch or error without consuming it.
+
+You get owned `std.path.OsPath` values, not open files. They preserve Linux filenames that aren’t UTF-8. Use `path.to_str()` when a loader requires text. Only open files you trust. The entire drop fails with `Window.DropError` if any entry is malformed or points to a remote host. A drop can contain up to 16,384 paths in 16 MiB. A Wayland transfer can hold up the event poll for up to one second.
+
+### Recording and replay
+
+Create a [recorder](src/replay.blood) with `let recorder = raylib.InputRecorder.new()`. Call `recorder.capture(window)?` once per update before drawing. Stop with `let track = raylib.InputRecorder.finish(move recorder)`. The recording includes idle frames. Held keys and buttons use an event every frame. If the next sample would exceed 16,384 events, `capture` fails with `InputRecording.Error.Full` and keeps the last complete frame.
+
+Create `let player = track.replay()` once. In your update loop, read the recorded input instead of the live controls:
+
+```rust
+let advanced = player.next(window) { input =>
+    if input.is_key_down(.Right) { x += 2 }
+    if input.is_key_down(.Left) { x -= 2 }
+}
+```
+
+Each call advances one sample and returns `false` at the end. The callback sees the recorded state. Outside it, the window sees live input again, even if the callback failed. You control playback speed. A recording doesn’t set the clock or reproduce text input, key repeats, device names or gesture timing.
+
+Use [`track.save("run.rae")?` and `raylib.InputRecording.load("run.rae")?`](src/replay_io.blood) with `std.sys.Fs`, or `encode()` and `decode(bytes)` in memory. The reader accepts up to 4 MiB of raylib automation text. It checks event order and parameters and rejects window, screenshot and frame-rate commands. A comment preserves trailing idle frames. Treat recordings as input to your program: keep commands such as saving or quitting on the live controls.
+
+### Gamepads and gestures
+
+Read [controller input](src/gamepad.blood) before `begin_frame()`. Slots start at zero and can have gaps. `is_gamepad_available` tells you a joystick is connected; `is_gamepad_mapped` tells you GLFW recognizes its controls. For example, use either the bottom face button or a mouse tap to jump:
+
+```rust
+let jump = window.is_gamepad_button_pressed(0, .FaceDown) || window.is_gesture_detected(.Tap)
+```
+
+`window.gamepad_axis(0, .LeftX)` ranges from −1 to 1. Triggers run from −1 at rest to 1 fully pressed. For an unrecognized controller, pass one Linux mapping to [`window.set_gamepad_mapping`](src/gamepad_mapping.blood) and check again after the next frame. GLFW doesn’t support vibration.
+
+On desktop, [touch](src/touch.blood) follows the mouse. `window.touch_point(0)` returns one contact while any button is down, even if several are held. Coordinates ignore mouse offset and scale. `window.gesture()` reports a [gesture](src/gestures.blood) such as `.DoubleTap`, `.Hold` or `.SwipeRight`. GLFW doesn’t supply a second contact, so it can’t detect pinches.
+
+### CPU images
+
+Use `raylib.Images` on its own or as part of `Desktop` or `Headless`. You can [generate](src/image_generate.blood), [edit](src/image_edit.blood) and [draw on](src/image_draw.blood) images without a graphics context. [Capturing a frame and rendering the built-in font](src/image_frame.blood) require a live `Frame`.
+
+```rust
+provide { raylib.Images, std.sys.Host } {
+    let image = raylib.Image.load("source.png")?
+    defer raylib.Image.close(move image)
+    image.resize(128, 128, .Filtered)?
+    image.save_png("thumbnail.png")?
+}
+```
+
+[Image files](src/image_io.blood) use `std.sys.Fs`. For in-memory PNGs, use `Image.decode` and `image.encode_png()` instead. Load trusted PNG, BMP, QOI, GIF or raw integer pixels. `Image.load_raw` reads just the requested pixel range after the header, even in a larger file. `ImageAnimation` keeps all GIF frames but not their delays. Close each animation and each image you own, including any frame you copy from an animation.
+
+Images can have up to 16,384 pixels per side and 16,777,216 pixels in total. Use `image.pad_to_power_of_two(raylib.BLANK)?` to extend the right and bottom edges without scaling the pixels. If both dimensions are already powers of two, the image and its mipmaps stay intact. Edits invalidate smaller mipmap levels. Call `image.generate_mipmaps()` after your last edit.
+
+### Textures and sprites
+
+Load a [texture](src/texture.blood) once, before the frame loop. This example plays a [sprite sheet](src/sprite_sheet.blood) with eight equal cells in a single row at ten frames per second. It assumes an open `window`, `raylib.Desktop` and `std.sys.Host`.
+
+```rust
+let atlas = window.textures.load("walk.png")?
+defer raylib.Texture.close(move atlas)
+let sheet = raylib.SpriteSheet.grid(atlas.size(), 8, 1)?
+let position = raylib.Vector2 { x: 40.0, y: 80.0 }
+while !window.should_close() {
+    let tick = (window.elapsed_time() * 10.0).to_u64()
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.draw_texture_region(atlas, sheet.looping_frame(tick), position, raylib.WHITE)
+}
+```
+
+Already have an `Image`? Use `window.textures.upload(image)` to keep it or `window.textures.take_image(move image)` to release its pixels after upload. Close textures before closing their window or framebuffer. `texture.to_image()` returns a separate image you own.
+
+Use [`draw_sprite`](src/sprite.blood) for scaling, rotation and flips. To draw a whole scene into a texture, create a [render target](src/render_texture.blood) with `window.textures.render_texture(width, height)`, draw inside `frame.with_target(mut target)` and sample `target.texture()` afterward. Close the target, not its borrowed texture. All source rectangles start at the top left, including render targets.
+
+On the memory backend, use `buffer.textures` instead. It supports RGBA8 render targets, point or bilinear filtering, and repeat or clamp wrapping. Cubemaps, mipmaps and advanced sampler modes require desktop graphics.
+
+### 3D cameras and picking
+
+Point at the cube to turn it gold. This example assumes an open `window` and `raylib.Desktop`. Cast the ray before starting the frame, while you can still read the mouse.
+
+```rust
+let camera = raylib.Camera3D { position: raylib.Vector3 { x: 4.0, y: 3.0, z: 6.0 } }
+let box = raylib.BoundingBox {
+    min: raylib.Vector3 { x: -1.0, y: -1.0, z: -1.0 }
+    max: raylib.Vector3 { x: 1.0, y: 1.0, z: 1.0 }
+}
+while !window.should_close() {
+    let ray = window.screen_to_world_ray(camera, window.mouse_position())?
+    let color = if ray.hit_box(box) is .Some(_) { raylib.GOLD } else { raylib.SKYBLUE }
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.with_3d(camera) { world =>
+        world.draw_cube(raylib.Vector3 {}, raylib.Vector3 { x: 2.0, y: 2.0, z: 2.0 }, color)
+        world.draw_bounding_box(box, raylib.WHITE)
+    }?
+}
+```
+
+`frame.clear` resets depth as well as color. Draw [3D shapes](src/scene_3d.blood) inside `with_3d` and draw labels afterward. The [camera](src/camera_3d.blood) looks at the origin by default. `fovy` is the vertical angle in degrees for `.Perspective` or the visible height in world units for `.Orthographic`.
+
+For a render texture, use `camera.screen_to_world_ray(point, size)` and `camera.world_to_screen(position, size)` with the attachment’s dimensions. Both work without a window through `raylib.CameraMath`. [Ray hits](src/collision_3d.blood) give you distance, point and normal through `raylib.Collision`.
+
+### Meshes
+
+Generate a [mesh](src/mesh_generate.blood) once and give it to the window’s graphics device. This example picks the triangles of a torus, so pointing through the hole leaves the ring blue. Use the same transform for drawing and picking.
+
+```rust
+let ring = raylib.Mesh.torus(0.35, 4.0, 48, 24)?
+let uploaded = window.textures.take_mesh(move ring, .Static)?
+defer raylib.GpuMesh.close(move uploaded)
+let camera = raylib.Camera3D {}
+let transform = raylib.Matrix.identity()
+while !window.should_close() {
+    let ray = window.screen_to_world_ray(camera, window.mouse_position())?
+    let hit = ray.hit_mesh(uploaded.mesh(), transform)
+    let color = if hit is .Some(_) { raylib.GOLD } else { raylib.SKYBLUE }
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.with_3d(camera) { world => world.draw_mesh(uploaded, transform, color) }?
+}
+```
+
+You can also build a [CPU mesh](src/mesh.blood) from your own vertices and optional index triples. Use `raylib.Meshes` without a window, plus `raylib.Collision` for picking. Close the mesh with `Mesh.close` unless you transfer it to `take_mesh`, which consumes it even if the upload fails.
+
+For frequent edits, pass `.Dynamic` and call `update_positions`, `update_normals` or `update_uvs` on the [uploaded mesh](src/gpu_mesh.blood). Offsets count vertices, not bytes. `uploaded.mesh()` borrows the current geometry. To keep it after closing the window, consume the upload with `GpuMesh.into_mesh(move uploaded)` instead of `GpuMesh.close`.
+
+To [export geometry](src/mesh_export.blood), add `std.sys.Host` and call `mesh.save_obj("tile.obj")?` or `mesh.export_code("tile.h", "tile")?`. You can also export the CPU view of an uploaded mesh. These files contain local geometry, not the material or scene transform.
+
+### Materials and instancing
+
+A [material](src/material.blood) borrows its shader and textures. You can use it on several meshes without copying the textures or giving up ownership. Close each resource after its last use. The material itself needs no cleanup.
+
+With an open window, draw two copies of a cube in a single OpenGL draw:
+
+```rust
+let mesh = raylib.Mesh.cube(raylib.Vector3 { x: 2.0, y: 2.0, z: 2.0 })?
+let cube = window.textures.take_mesh(move mesh, .Static)?
+defer raylib.GpuMesh.close(move cube)
+let shader = window.textures.instance_shader()?
+defer raylib.Shader.close(move shader)
+let surface = raylib.Material { shader: .Some(shader), tint: raylib.SKYBLUE }
+let places = [
+    raylib.Matrix.translation(raylib.Vector3 { x: -1.5 }),
+    raylib.Matrix.translation(raylib.Vector3 { x: 1.5 })
+]
+while !window.should_close() {
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.with_3d(raylib.Camera3D {}) { scene =>
+        scene.draw_instances(cube, places, surface)?
+    }?
+}
+```
+
+Use `scene.draw_material(cube, transform, surface)?` for one mesh. Set `diffuse: .Some(texture)` to add a texture. The other maps require a custom shader with matching samplers. Meshes use uploaded textures, not render-target attachments.
+
+Without an instancing shader, `draw_instances` draws each transform separately. That also works on the memory framebuffer: omit the shader and use just tint and diffuse. For a camera-facing sprite, use [`scene.draw_billboard(texture, position, height, tint)`](src/billboard.blood). The height is in world units.
+
+### Models
+
+With an open `window`, `raylib.Desktop` and `std.sys.Host`, load the two parts of the windmill once, then draw them each frame:
+
+```rust
+let base = raylib.Model.load("examples/assets/windmill/hill.obj")?
+let hill = window.textures.take_model(move base)?
+defer raylib.GpuModel.close(move hill)
+let rotor = raylib.Model.load("examples/assets/windmill/sails.obj")?
+let sails = window.textures.take_model(move rotor)?
+defer raylib.GpuModel.close(move sails)
+let hub = raylib.Matrix.translation(raylib.Vector3 { y: 4.25, z: 1.38 })
+let camera = raylib.Camera3D {
+    position: raylib.Vector3 { x: 7.0, y: 8.0, z: 16.0 }
+    target: raylib.Vector3 { y: 2.77 }
+}
+while !window.should_close() {
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.with_3d(camera) { scene =>
+        scene.draw_model(hill, raylib.Matrix.identity(), raylib.WHITE)?
+        scene.draw_model(sails, hub, raylib.WHITE)?
+    }?
+}
+```
+
+A [CPU model](src/model.blood) owns its meshes. Start with `Model.from_mesh(move mesh)` or [load a file](src/model_io.blood). Several parts can share a mesh and use different transforms and materials. `take_model` consumes the model even if the upload fails. Use `hill.model()` for bounds and picking, or `GpuModel.into_model(move hill)` instead of closing it to keep the geometry after the window closes.
+
+`Model.load` identifies **OBJ**, **glTF 2.0** and **GLB** by their contents, not the filename. Files can have any extension or none. Use trusted assets only. Companion files are relative to the file that names them.
+
+OBJ supports convex faces and diffuse materials. For an OBJ written by `Mesh.save_obj`, use `Model.load_obj(path, .TopLeft)` to preserve its UVs. `model.load_materials(path)` on a CPU model returns a map of MTL names to material slots.
+
+[glTF import](src/model_gltf.blood) supports triangles, node transforms, normals, UV0, base color and skeletal animation. For a self-contained asset, `Model.decode_gltf(bytes)` needs no filesystem. Use PNG for diffuse images; JPEG, morph targets, sparse accessors and compressed geometry aren’t supported. Images are decoded at upload. For a custom shader or texture, pass borrowed materials to [`scene.draw_model_materials`](src/gpu_model.blood).
+
+### Skeletal animation
+
+The [koi](examples/assets/koi.glb) has two clips, each two seconds long. To loop the first one, advance the clock before drawing:
+
+```rust
+let model = raylib.Model.load("examples/assets/koi.glb")?
+let koi = window.textures.take_model(move model)?
+defer raylib.GpuModel.close(move koi)
+let camera = raylib.Camera3D {
+    position: raylib.Vector3 { y: 12.0 }
+    up: raylib.Vector3 { z: -1.0 }
+    projection: .Orthographic
+    fovy: 10.0
+}
+let seconds = 0.0f32
+while !window.should_close() {
+    seconds = (seconds + window.frame_time()) % 2.0
+    koi.set_pose(.Clip(raylib.AnimationSample { clip: 0, seconds }))?
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.with_3d(camera) { scene =>
+        scene.draw_model(koi, raylib.Matrix.identity(), raylib.WHITE)?
+    }?
+}
+```
+
+[`set_pose`](src/animation.blood) takes seconds, not frame numbers. It holds the last key rather than looping automatically. Use `.Rest` to reset the skeleton, or `.Blend { first, second, amount }` with two samples and a weight from 0 to 1. [Animation Lab](examples/animation_lab.blood) shows how to do this.
+
+You can pose a CPU model before upload with just `raylib.Meshes`. After upload, call `set_pose` on the `GpuModel`. Drawing, bounds and ray picking use the same vertices. Read a joint’s current model-space transform with `koi.model().bone(index)?`.
+
+`model.animations()` borrows the embedded clips. Use `clip_count()` and `clip(index)?` to look up their names and durations. To check whether another model can use those clips, call `clips.is_compatible(model)`. Joint order, names, parents, rest transforms, intervening node transforms and inverse bind matrices must match exactly. The clip names and current pose don’t matter.
+
+`model.set_pose_from(clips, pose)?` checks the skeleton before sampling. A static model fails with `NoSkeleton`; a different skeleton fails with `Incompatible`. Neither changes the current pose. A separate library loaded with `ModelAnimations.load` or `ModelAnimations.decode_gltf` can be closed with `ModelAnimations.close(move clips)` as soon as you’ve applied the pose.
+
+Use one glTF skin with up to 256 joints and four influences per vertex. Clips can animate joint translation, rotation and scale using STEP, LINEAR or CUBICSPLINE. Rigid node animation and GPU skinning aren’t supported.
+
+### Shaders and blending
+
+Load a [shader](src/shader.blood) and look up its uniforms once, before the frame loop. This fragment shader keeps raylib’s default vertex stage and tints a white rectangle. It needs an open `window` and `raylib.Desktop`.
+
+```rust
+let shader = window.textures.shader("", r#"#version 330
+uniform vec3 tint;
+out vec4 color;
+void main() { color = vec4(tint, 1.0); }"#)?
+defer raylib.Shader.close(move shader)
+let tint = shader.uniform("tint")?
+tint.set_floats([0.35, 0.94, 0.82])?
+while !window.should_close() {
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.with_shader(shader) { pass =>
+        pass.draw_rectangle_at(40, 40, 240, 120, raylib.WHITE)
+    }
+}
+```
+
+For files, use `window.textures.load_shader("", "effect.fs")?` with filesystem access. Supply trusted GLSL 330. If compilation or linking fails, read the driver messages with `raylib.Diagnostic.next()`. The memory backend reports `false` from `buffer.textures.supports_shaders()` and rejects shaders with `Shader.Error.Unsupported`.
+
+Use the base name of an active uniform array and pass whole vectors to `set_floats`, `set_ints` or `set_uints`. Draw a texture to supply `texture0`. For up to four extra textures, nest `pass.with_sampler(uniform, texture) { layer => … }?` inside `with_shader`.
+
+All backends support [`frame.with_blend`](src/blend.blood) with `.Alpha`, `.Additive`, `.Multiplied`, `.AddColors`, `.SubtractColors` and `.Premultiplied`. Shader, sampler and blend scopes restore the previous drawing state even when their callbacks fail.
+
+### Fonts and text
+
+Load a [font](src/font.blood) once and keep it across frames. This example centers a label by measuring it with the same [text style](src/text.blood) it draws with. It assumes an open `window`, `raylib.Desktop` and `std.sys.Host`.
+
+```rust
+let font = window.textures.load_font("examples/assets/comfortaa/Comfortaa-Bold.otf", 48)?
+defer raylib.Font.close(move font)
+let style = raylib.TextStyle { size: 48.0, spacing: 2.0 }
+let size = font.measure("Hello, Blood!", style)?
+let position = raylib.Vector2 { x: (800.0 - size.x) * 0.5, y: (450.0 - size.y) * 0.5 }
+while !window.should_close() {
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+    frame.draw_text_ex(font, "Hello, Blood!", position, style, raylib.WHITE)?
+}
+```
+
+`load_font` requests printable ASCII. For other characters, pass their Unicode values to `FontAtlas.load` or `FontAtlas.decode`, then call `window.textures.take_font(move atlas)` as in [Font Lab](examples/font_lab.blood). A missing glyph falls back to `?` or the first available glyph. Text layout uses glyph advances, not kerning or complex script shaping.
+
+Use only **trusted TTF and OTF assets**. Raylib’s bundled font parser does not safely handle arbitrary input. For bitmap fonts, use `FontAtlas.from_image` with a color key. With `raylib.Images` alone you can measure text, inspect the atlas or create an independent `Image` with `atlas.text_image`. Close an atlas you don’t upload with `FontAtlas.close`.
+
+### Audio
+
+Audio works with every backend and doesn’t require a window. Add `raylib.Audio` explicitly: neither `Desktop` nor `Headless` opens or grants access to a playback device. Use `raylib.Waves` alone for [CPU sample editing and WAV export](src/wave.blood).
+
+For a short sound, load it once and call `sound.play()` when you need it. For a longer file, use [Music](src/music.blood). It keeps the encoded bytes in memory and decodes a few blocks at a time. Inside `provide { raylib.Desktop, raylib.Audio, std.sys.Host }`, with an open `window`:
+
+```rust
+let device = raylib.AudioDevice.open()?
+defer raylib.AudioDevice.close(move device)
+let music = device.load_music("track.ogg")?
+defer raylib.Music.close(move music)
+music.play()
+while !window.should_close() {
+    music.update()?
+    if window.is_key_pressed(.Space) {
+        if music.is_playing() { music.pause() } else { music.resume() }
+    }
+    let frame = window.begin_frame()
+    defer raylib.Frame.finish(move frame)?
+    frame.clear(raylib.DARKBLUE)
+}
+```
+
+Open one [device](src/audio.blood) on the main thread. `open()` uses PulseAudio (including PipeWire’s PulseAudio server) or ALSA. `open_silent()` runs the same mixer without using a physical output. Close [sounds and aliases](src/sound.blood), music and [PCM streams](src/audio_stream.blood) before closing the device. An alias shares its source’s samples but has its own playback controls.
+
+Use trusted mono or stereo WAV, Ogg Vorbis, MP3 or FLAC files at 8–192 kHz. The entire encoded file must fit the 256 MiB limit, even for streaming music. Decoded waves hold up to 33,554,432 individual samples. For your own interleaved float buffers, call `stream.play()` before the first refill and check `stream.needs_data()` each frame. Peak metering and mono mixing run in native code; the audio thread never calls Blood.
+
+## Compatibility
+
+raylib-bl **1.0.0-rc.2** targets [raylib **6.2**](https://github.com/raysan5/raylib/tree/6.2). You can check both versions with `raylib.VERSION` and `raylib.UPSTREAM_VERSION`. The tested platform is x86-64 Linux with Blood 0.0.23 and the four [backends](#backends) above.
+
+Before 1.0, patch releases contain compatible fixes and minor releases may break existing code. From 1.0 on, compatible fixes increment the patch version, compatible additions increment the minor version and breaking changes increment the major version. This covers the public Blood API and its documented behavior, including ownership, borrows, required effects, failures and input limits. Removing a method, adding an enum variant that breaks exhaustive matches or narrowing the accepted inputs is a breaking change. The private native ABI is not covered. Rebuild the archive when you change versions.
+
+### Upgrading from 0.23.0
+
+| Before | Now | Behavior |
+|---|---|---|
+| `image.to_power_of_two(fill)?` | `image.pad_to_power_of_two(fill)?` | Still edits in place. No padding means no loss of mipmaps. |
+| `clips.compatible(model)` | `clips.is_compatible(model)` | Still borrows both values and returns a boolean. |
+
+On a static `Model` or `GpuModel`, `set_pose_from` now returns `ModelPose.Error.NoSkeleton` instead of `Incompatible`, just like `set_pose`. For `Wave.export_code`, replace leading underscores with an ASCII letter. The method now rejects names such as `_pcm` with `AudioError.InvalidArgument` before opening the file.
+
+### Upgrading from 0.22.0
+
+In 0.23.0, file loaders require regular files and check read limits before allocating the file buffer. If you handled oversized files as decoder errors in 0.22.0, handle `std.sys.IoError` as well. `Model.load` reads up to 256 MiB before identifying the format, so an OBJ between 64 and 256 MiB still fails with `Model.Error.TooLarge`. Use `Model.load_obj` to enforce 64 MiB at read time.
+
+## Testing
+
+[CI](.github/workflows/ci.yml) builds each backend on Ubuntu 24.04, runs the tests in development and release, and checks the software framebuffer against a [reference digest](.github/framebuffer.sha256). Windowed examples are compiled, not run.
+
+Run the unit tests or the [asset stress test](stress/main.blood) without a display:
+
+```sh
+make test BACKEND=memory
+make stress BACKEND=memory
+```
+
+The stress test runs separately. It runs 1,024 cycles of failed and successful image loads under a 128 MiB address-space limit and a 32-file-descriptor limit. It checks raw pixels beyond the 4 GiB offset of a sparse file and reloads them as PNG. A [C launcher](stress/limits.c) creates sparse files and sets limits only for the test process. The [Blood runner](stress/runner.blood) stops it after 30 seconds if it hangs and removes the fixtures on exit.
+
+Run `make test-compiler` for the compile-time ownership and effect checks. Run `make check-api BACKEND=memory` to compare the public Blood declarations with the [API baseline](api/raylib.txt) and verify the native symbols with `nm`. Run `make check-patches` to verify the [raylib 6.2 patch inventory](native/compat/6.2/README.md) against a fresh copy of the pinned source. These checks are separate from the unit tests.
+
+Run `make test-consumers` in a Git checkout to test the **committed `HEAD`**, not uncommitted changes. The [consumer check](tools/consumers.blood) builds the framebuffer example from a source archive in a separate workspace and from a locked local Git dependency. Both profiles must render the reference image without modifying the package cache or lockfile.
+
+For a local source archive and a preview of the release notes, see the [release guide](docs/releasing.md).
+
+Run `make bench`, `make bench SPLINES=1` or `make bench COLORS=1` without a display. `make bench DRAWING=1` needs a windowed backend and a display. The [Blood runner](benchmarks/runner.blood) checks each result before reporting median timings and saving the raw samples to CSV.
+
+## License
+
+The raylib-bl bindings are available under the [MIT License](LICENSE). For raylib, the patched native dependencies and the example assets, see [Third-party notices](THIRD-PARTY-NOTICES.md).
+
+## Credits
+
+The basic window and keyboard examples are Blood adaptations of [raylib's core examples](https://github.com/raysan5/raylib/tree/6.2/examples/core) by Ramon Santamaria, distributed under the [zlib/libpng license](https://github.com/raysan5/raylib/blob/6.2/LICENSE).
+
+[Comfortaa Bold](examples/assets/comfortaa/Comfortaa-Bold.otf) by the [Comfortaa Project Authors](https://github.com/alexeiva/comfortaa) is included unmodified under the [SIL Open Font License 1.1](examples/assets/comfortaa/OFL.txt).
+
+[Audio Lab’s piano loop](examples/assets/bach-bwv846.ogg) is a new rendering of bars 1–3 of J. S. Bach’s *The Well-Tempered Clavier*, Book I, Prelude in C major, BWV 846. It uses the public-domain Bach-Gesellschaft edition (vol. XIV, edited by Franz Kroll, 1866), rendered with [FluidSynth](https://www.fluidsynth.org/) and Frank Wen’s FluidR3 GM piano.

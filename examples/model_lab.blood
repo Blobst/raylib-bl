@@ -1,0 +1,88 @@
+namespace examples.model_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 156, b: 115 }
+priv const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+priv const PANEL: raylib.ClipRect = raylib.ClipRect { x: 32, y: 80, width: 832, height: 372 }
+
+/// Rotates the sails in their own XY plane before moving the hub into place.
+priv fn pose(angle: f32) -> raylib.Matrix needs { raylib.CameraMath } {
+    let spin = raylib.Matrix.rotation(raylib.Vector3 { z: 1.0 }, angle) ?? raylib.Matrix.identity()
+    spin.then(raylib.Matrix.translation(raylib.Vector3 { y: 4.25, z: 1.38 }))
+}
+
+/// Keeps the camera level while orbiting the two independently loaded models.
+priv fn draw(frame: raylib.Frame, hill: raylib.GpuModel, sails: raylib.GpuModel, yaw: f32, angle: f32,
+             wires: bool, paused: bool) needs { raylib.Graphics, raylib.CameraMath, raylib.ColorMath, raylib.Diagnostics }
+    fails { raylib.Camera3D.Error, raylib.Material.Error, raylib.Frame.TextError, std.Malformed } {
+    let camera = raylib.Camera3D {
+        position: raylib.Vector3 { x: 17.0 * yaw.sin(), y: 8.0, z: 17.0 * yaw.cos() }
+        target: raylib.Vector3 { y: 2.77 }
+        fovy: 15.6
+        projection: .Orthographic
+    }
+    frame.clear(INK)
+    frame.with_clip(PANEL) { panel =>
+        panel.draw_vertical_gradient(32, 80, 832, 372, raylib.Color { r: 37, g: 58, b: 113 },
+                                     raylib.Color { r: 49, g: 149, b: 179 })
+        for i in 0i32..45 {
+            let x = 46 + (i * 359) % 784
+            let y = 91 + (i * 97) % 346
+            panel.draw_rectangle_at(x, y, 8 + (i * 29) % 28, 2, raylib.Color { r: 149, g: 232, b: 245, a: 80 })
+        }
+        panel.with_3d(camera) { scene =>
+            if wires {
+                scene.draw_model_wires(hill, raylib.Matrix.identity(), raylib.WHITE)?
+                scene.draw_model_wires(sails, pose(angle), raylib.WHITE)?
+            } else {
+                scene.draw_model(hill, raylib.Matrix.identity(), raylib.WHITE)?
+                scene.draw_model(sails, pose(angle), raylib.WHITE)?
+            }
+        }?
+    }?
+    frame.draw_text("Model Lab", 32, 22, 36, raylib.WHITE)?
+    frame.draw_text("OBJ + MTL", 305, 30, 20, FAINT)?
+    frame.draw_text(if paused { "Paused" } else { "Turning" }, 552, 30, 20, PEACH)?
+    frame.draw_text(if wires { "Wireframe" } else { "Solid" }, 728, 30, 20, MINT)?
+    frame.draw_text("Q / E   Orbit", 32, 484, 20, MINT)?
+    frame.draw_text("W   Wireframe", 254, 484, 20, PEACH)?
+    frame.draw_text(if paused { "Space   Resume" } else { "Space   Pause" }, 496, 484, 20, raylib.GOLD)?
+    frame.draw_text("R   Reset", 764, 484, 20, raylib.WHITE)?
+}
+
+/// Loads a low-poly windmill from local assets. Run from the repository root.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.ScreenshotError, raylib.Frame.TextError,
+                      raylib.Camera3D.Error, raylib.Model.Error, raylib.Mesh.Error, raylib.Texture.Error,
+                      raylib.Image.Error, raylib.Material.Error, std.Malformed, std.sys.IoError } {
+    provide { raylib.Desktop, std.sys.Host } {
+        let window = raylib.Window.open(896, 544, "raylib • model lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let base = raylib.Model.load("examples/assets/windmill/hill.obj")?
+        let hill = window.textures.take_model(move base)?
+        defer raylib.GpuModel.close(move hill)
+        let rotor = raylib.Model.load("examples/assets/windmill/sails.obj")?
+        let sails = window.textures.take_model(move rotor)?
+        defer raylib.GpuModel.close(move sails)
+        let angle = 28.0f32
+        let yaw = 0.43f32
+        let paused = false
+        let wires = false
+        while !window.should_close() {
+            let dt = window.frame_time()
+            if window.is_key_pressed(.W) { wires = !wires }
+            if window.is_key_pressed(.Space) { paused = !paused }
+            if window.is_key_down(.Q) { yaw -= dt }
+            if window.is_key_down(.E) { yaw += dt }
+            if !paused {
+                angle -= dt * 32.0
+                if angle < 0.0 { angle += 360.0 }
+            }
+            if window.is_key_pressed(.R) { yaw = 0.43; angle = 28.0; wires = false; paused = false }
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            draw(frame, hill, sails, yaw, angle, wires, paused)?
+        }
+    }
+}

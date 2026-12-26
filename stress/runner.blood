@@ -1,0 +1,26 @@
+namespace stress.runner
+
+@derive(Copy)
+priv enum Failure { TimedOut, Child(std.sys.Exit) }
+
+/// Owns the fixtures outside the constrained process. The launcher replaces itself with
+/// the test, so the timeout kills the actual reader and the parent can always clean up.
+pub fn main() fails { std.sys.IoError, Failure } {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("raylib-stress")?
+        defer std.r#test.TempDir.close(move dir)?
+        let cmd = std.sys.command(std.sys.Fs.resolve(".native/stress-limits")?)
+        std.sys.arg(mut cmd, std.sys.Fs.resolve(".native/asset-stress")?)
+        std.sys.in_dir(mut cmd, dir.path())
+        std.sys.timeout(mut cmd, 30000000000)
+        cmd.stdout = .Inherit
+        cmd.stderr = .Inherit
+        std.sys.Stdio.write_out("Asset stress: 128 MiB address space, 32 file descriptors, 30 s timeout\n")?
+        let result = try { std.sys.Process.run_status(cmd)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => fail Failure.TimedOut,
+            _ => ?
+        }
+        if result.timed_out { fail Failure.TimedOut }
+        if !(result.status is .Code { code: 0 }) { fail Failure.Child(result.status) }
+    }
+}

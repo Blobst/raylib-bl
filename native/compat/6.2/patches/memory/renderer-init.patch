@@ -1,0 +1,27 @@
+--- a/src/rcore.c
++++ b/src/rcore.c
+@@ -677,4 +677,13 @@
+     // NOTE: Current fbo size stored as globals in rlgl for convenience
+     rlglInit(CORE.Window.render.width, CORE.Window.render.height);
++#if defined(PLATFORM_MEMORY)
++    // raylib-bl: swInit has already released the partial renderer on failure.
++    if (!isGpuReady)
++    {
++        ClosePlatform();
++        CORE.Window.ready = false;
++        return;
++    }
++#endif
+
+     // Setup default viewport
+--- a/src/rlgl.h
++++ b/src/rlgl.h
+@@ -2313,5 +2313,7 @@
+     {
+         TRACELOG(RL_LOG_ERROR, "RLSW: Software renderer initialization failed!");
+-        exit(-1);
++        // raylib-bl: Let InitWindow report a failed software allocation.
++        isGpuReady = false;
++        return;
+     }
+ #endif

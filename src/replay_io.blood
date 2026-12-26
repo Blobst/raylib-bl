@@ -1,0 +1,95 @@
+namespace raylib
+
+priv const RECORDING_BYTES: u64 = 4194304
+
+/// Parses one signed decimal field without narrowing or accepting a numeric prefix.
+priv fn input_number(line: [u8], mut at: u64) -> i32 fails { InputRecording.Error } {
+    if at >= line.len() || (line[at] != ' ' && line[at] != '\t') { fail .InvalidData }
+    while at < line.len() && (line[at] == ' ' || line[at] == '\t') { at += 1 }
+    if at >= line.len() { fail .InvalidData }
+    let n = try { std.bytes.parse_i64(line, 10, mut at)? } catch {
+        std.Malformed { .. } => fail .InvalidData, std.Overflow { .. } => fail .InvalidData,
+    }
+    if n < -2147483648 || n > 2147483647 { fail .InvalidData }
+    n.to_i32()
+}
+
+/// Decodes an input-only raylib automation text list by content. Accepts comments and
+/// CRLF. The count must precede the events and match exactly. Frames must be ordered,
+/// nonnegative and below 2,147,483,647. Unknown kinds and window or file actions fail.
+/// Without a duration comment, playback ends just after the last event. Limit: 4 MiB.
+pub fn InputRecording.decode(data: [u8]) -> InputRecording fails { InputRecording.Error } {
+    if data.len() > RECORDING_BYTES { fail .Full }
+    if std.bytes.find_byte(data, 0, data.len(), 0) != data.len() { fail .InvalidData }
+    let count = -1i32
+    let duration = -1i32
+    let frames = 0i32
+    let events = Vec.new<NativeInputEvent>()
+    let offset = 0u64
+    while offset < data.len() {
+        let start = offset
+        let end = std.bytes.next_line(data, mut offset)
+        let line = std.bytes.trim_ascii(data[start..end])
+        if line.is_empty() { continue }
+        if line[0] == '#' {
+            if std.bytes.starts_with(line, b"# raylib-bl frames ") {
+                if duration >= 0 { fail .InvalidData }
+                let at = 18u64
+                duration = input_number(line, mut at)?
+                if duration < 0 || at != line.len() { fail .InvalidFrame }
+            }
+            continue
+        }
+        let at = 1u64
+        if line[0] == 'c' {
+            if count >= 0 { fail .InvalidData }
+            count = input_number(line, mut at)?
+            if count < 0 { fail .InvalidData }
+            if count > 16384 { fail .Full }
+        } else if line[0] == 'e' {
+            if count < 0 || events.len() >= count.to_u64() { fail .InvalidData }
+            let frame = input_number(line, mut at)?
+            if frame < 0 || frame == 2147483647 || frame < frames - 1 { fail .InvalidFrame }
+            let kind = input_number(line, mut at)?
+            let a = input_number(line, mut at)?
+            let b = input_number(line, mut at)?
+            let c = input_number(line, mut at)?
+            let d = input_number(line, mut at)?
+            let raw = NativeInputEvent { frame, kind, a, b, c, d }
+            let _checked = input_event(raw)?
+            events.push(raw)
+            frames = frame + 1
+        } else { fail .InvalidData }
+        if at < line.len() && !std.bytes.starts_with(std.bytes.trim_ascii_start(line[at..]), b"//") { fail .InvalidData }
+    }
+    if count < 0 || count.to_u64() != events.len() { fail .InvalidData }
+    if duration >= 0 {
+        if duration < frames { fail .InvalidFrame }
+        frames = duration
+    }
+    InputRecording { frames, events: move events }
+}
+
+/// Encodes raylib automation text. A comment preserves the duration, including trailing
+/// idle samples, for readers that understand it. No native file handles are involved.
+pub fn InputRecording.encode(recording: InputRecording) -> Vec<u8> {
+    let data = std.bytes.Bytes.new()
+    data.push_str("# raylib-bl frames ${recording.frames}\nc ${recording.events.len()}\n")
+    for e in recording.events {
+        data.push_str("e ${e.frame} ${e.kind} ${e.a} ${e.b} ${e.c} ${e.d}\n")
+    }
+    data.into_vec()
+}
+
+/// Reads a regular file of at most 4 MiB, regardless of extension, and validates its events.
+/// Non-regular or oversized files fail through `std.sys.Fs`, as do other read errors.
+pub fn InputRecording.load(path: str) -> InputRecording needs { std.sys.Fs }
+    fails { std.sys.IoError, InputRecording.Error } {
+    InputRecording.decode(std.sys.Fs.read_regular_bounded(path, RECORDING_BYTES)?)?
+}
+
+/// Writes an input-only raylib automation list, replacing the destination if present.
+/// Replacement is not atomic; a write error can leave a partial file.
+pub fn InputRecording.save(recording: InputRecording, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, recording.encode())?
+}

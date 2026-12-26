@@ -1,0 +1,164 @@
+namespace raylib
+
+priv const TEST_BOX: BoundingBox = BoundingBox {
+    min: Vector3 { x: -1.0, y: -2.0, z: -3.0 }
+    max: Vector3 { x: 2.0, y: 3.0, z: 5.0 }
+}
+
+test "sphere tangency includes the exact Z boundary" {
+    provide { Collision } {
+        let a = Sphere { center: Vector3 { x: 2.5, y: 3.5, z: -1.0 }, radius: 1.25 }
+        let b = Sphere { center: Vector3 { x: 2.5, y: 3.5, z: 2.0 }, radius: 1.75 }
+        assert a.intersects(b)
+    }
+}
+
+test "box corners count as contact" {
+    provide { Collision } {
+        assert TEST_BOX.intersects(BoundingBox { min: TEST_BOX.max, max: Vector3 { x: 3.0, y: 4.0, z: 6.0 } })
+    }
+}
+
+test "separation on Z alone rejects a box intersection" {
+    provide { Collision } {
+        assert !TEST_BOX.intersects(BoundingBox { min: Vector3 { z: 5.25 }, max: Vector3 { x: 1.0, y: 1.0, z: 7.0 } })
+    }
+}
+
+test "a sphere near a box corner uses Euclidean distance" {
+    provide { Collision } {
+        assert !TEST_BOX.intersects_sphere(Sphere { center: Vector3 { x: 3.0, y: 4.0, z: 6.0 }, radius: 1.5 })
+    }
+}
+
+test "a nonunit ray reports sphere distance in world units" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: -3.0, y: 1.0, z: 9.0 }, direction: Vector3 { z: -4.0 } }
+        let sphere = Sphere { center: Vector3 { x: -3.0, y: 1.0, z: 1.0 }, radius: 1.5 }
+        let hit = ray.hit_sphere(sphere).get()?
+        assert hit.distance == 6.5 && hit.point.z == 2.5 && hit.normal.z == 1.0
+    }
+}
+
+test "a sphere behind the ray is not hit" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: 3.0 }, direction: Vector3 { x: 1.0 } }
+        assert ray.hit_sphere(Sphere { center: Vector3 {}, radius: 1.0 }) is .None
+    }
+}
+
+test "a ray inside a sphere reports the exit and inward normal" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 {}, direction: Vector3 { y: 1.0 } }
+        let hit = ray.hit_sphere(Sphere { center: Vector3 {}, radius: 2.0 }).get()?
+        assert hit.distance == 2.0 && hit.normal.y == -1.0
+    }
+}
+
+test "a ray inside a box points back along its exit normal" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { z: 2.5 }, direction: Vector3 { z: 1.0 } }
+        let hit = ray.hit_box(TEST_BOX).get()?
+        assert hit.distance == 2.5 && hit.normal.z == -1.0 && hit.point.z == 5.0
+    }
+}
+
+test "a parallel ray outside the slab misses" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: 2.01, z: 8.0 }, direction: Vector3 { z: -1.0 } }
+        assert ray.hit_box(TEST_BOX) is .None
+    }
+}
+
+test "a ray along a parallel face reaches its leading edge" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: -1.0, z: 8.0 }, direction: Vector3 { z: -2.0 } }
+        let hit = ray.hit_box(TEST_BOX).get()?
+        assert hit.distance == 3.0 && hit.point.z == 5.0 && hit.normal.z.is_finite()
+    }
+}
+
+test "a ray starting on a face and pointing out hits at zero" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: 2.0 }, direction: Vector3 { x: 1.0 } }
+        assert ray.hit_box(TEST_BOX).get()?.distance == 0.0
+    }
+}
+
+test "a flat box has no pickable volume" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: -1.0 }, direction: Vector3 { x: 1.0 } }
+        assert ray.hit_box(BoundingBox { min: Vector3 {}, max: Vector3 { y: 2.0, z: 1.0 } }) is .None
+    }
+}
+
+test "a zero direction cannot hit a box" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 {}, direction: Vector3 {} }
+        assert ray.hit_box(TEST_BOX) is .None
+    }
+}
+
+test "a back face hit retains the triangle winding" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: 0.25, y: 0.5, z: -1.5 }, direction: Vector3 { z: 3.0 } }
+        let tri = Triangle3D { a: Vector3 {}, b: Vector3 { x: 1.0 }, c: Vector3 { y: 1.0 } }
+        let hit = ray.hit_triangle(tri).get()?
+        assert hit.distance == 1.5 && hit.normal.z == 1.0
+    }
+}
+
+test "the second triangle of a quad is pickable" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: 1.5, y: 2.5, z: 4.0 }, direction: Vector3 { z: -1.0 } }
+        let hit = ray.hit_quad(Vector3 {}, Vector3 { x: 2.0 }, Vector3 { x: 2.0, y: 3.0 }, Vector3 { y: 3.0 }).get()?
+        assert hit.point.x == 1.5 && hit.point.y == 2.5 && hit.distance == 4.0
+    }
+}
+
+test "mesh ray hits the nearer transformed cube face in world units" {
+    provide { Meshes, CameraMath, Collision } {
+        let mesh = Mesh.cube(Vector3 { x: 1.0, y: 3.0, z: 2.0 })?
+        defer Mesh.close(move mesh)
+        let ray = Ray { position: Vector3 { x: 3.75, z: 9.0 }, direction: Vector3 { z: -4.0 } }
+        let transform = Matrix.translation(Vector3 { x: 4.0, z: 3.0 })
+        let hit = ray.hit_mesh(mesh, transform).get()?
+        assert hit.distance == 5.0 && hit.point.z == 4.0 && hit.normal.z == 1.0
+    }
+}
+
+test "mesh ray tests actual faces rather than their enclosing box" {
+    provide { Meshes, Collision } {
+        let mesh = Mesh.polygon(4, 2.0)?
+        defer Mesh.close(move mesh)
+        let ray = Ray { position: Vector3 { x: 1.5, y: 1.0, z: 1.5 }, direction: Vector3 { y: -1.0 } }
+        assert ray.hit_mesh(mesh, Matrix.identity()) is .None
+    }
+}
+
+test "mesh ray picks changed nonindexed geometry" {
+    provide { Meshes, Collision } {
+        let mesh = Mesh.polygon(4, 2.0)?
+        defer Mesh.close(move mesh)
+        mesh.set_positions(0, [Vector3 { y: 2.0 }, Vector3 { y: 2.0, z: 2.0 }, Vector3 { x: 2.0, y: 2.0 }])?
+        let ray = Ray { position: Vector3 { x: 0.5, y: 4.0, z: 0.5 }, direction: Vector3 { y: -1.0 } }
+        assert ray.hit_mesh(mesh, Matrix.identity()).get()?.distance == 2.0
+    }
+}
+
+test "mesh ray rejects zero direction" {
+    provide { Meshes, Collision } {
+        let mesh = Mesh.cube(Vector3 { x: 1.0, y: 1.0, z: 1.0 })?
+        defer Mesh.close(move mesh)
+        let ray = Ray { position: Vector3 {}, direction: Vector3 {} }
+        assert ray.hit_mesh(mesh, Matrix.identity()) is .None
+    }
+}
+
+test "an oblique ray on the leading box edge has a finite unit normal" {
+    provide { Collision } {
+        let ray = Ray { position: Vector3 { x: -9.0, y: -3.0, z: 13.0 }, direction: Vector3 { x: 2.0, y: 1.0, z: -2.0 } }
+        let hit = ray.hit_box(TEST_BOX).get()?
+        assert hit.distance == 12.0 && hit.normal.x < -0.70 && hit.normal.z > 0.70
+    }
+}

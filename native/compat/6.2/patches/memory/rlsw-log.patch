@@ -1,0 +1,10 @@
+--- a/src/external/rlsw.h
++++ b/src/external/rlsw.h
+@@ -777,5 +777,6 @@
+ #if defined(RLSW_SUPPORT_LOG_INFO)
+     #include <stdio.h>
+-    #define SW_LOG(...) printf(__VA_ARGS__)
++    // raylib-bl: Do not write renderer diagnostics into application stdout.
++    #define SW_LOG(...) TraceLog(LOG_INFO, __VA_ARGS__)
+ #else
+     #define SW_LOG(...)

@@ -1,0 +1,59 @@
+namespace raylib
+
+test "zero ends the key queue" {
+    assert decode_key_press(0).is_none()
+}
+
+test "a GLFW key outside the raylib enum keeps its code" {
+    assert decode_key_press(302) is .Some(.Unmapped(302))
+}
+
+test "all named key presses round trip through their polling codes" {
+    let named = 0u64
+    for code in 1i32..=348i32 {
+        if decode_key_press(code) is .Some(.Known(key)) {
+            assert key_code(key) == code
+            named += 1
+        }
+    }
+    assert named == 105
+}
+
+test "zero ends the character queue" {
+    assert decode_char(0)?.is_none()
+}
+
+test "an accented character survives decoding" {
+    let value = decode_char(233)? ?? std.text.Char(0)
+    assert value == 233
+}
+
+test "a supplementary codepoint stays intact" {
+    let value = decode_char(128578)? ?? std.text.Char(0)
+    assert value == 128578
+}
+
+test "the maximum scalar is valid" {
+    let value = decode_char(1114111)? ?? std.text.Char(0)
+    assert value == 1114111
+}
+
+test "a negative character code keeps the original signed value" {
+    let result = try decode_char(-1)
+    assert result is .Err(Window.InvalidCodepoint { code: -1 })
+}
+
+test "the surrogate range starts at D800" {
+    let result = try decode_char(55296)
+    assert result is .Err(Window.InvalidCodepoint { code: 55296 })
+}
+
+test "the surrogate range ends at DFFF" {
+    let result = try decode_char(57343)
+    assert result is .Err(Window.InvalidCodepoint { code: 57343 })
+}
+
+test "the first value beyond Unicode is rejected" {
+    let result = try decode_char(1114112)
+    assert result is .Err(Window.InvalidCodepoint { code: 1114112 })
+}

@@ -1,0 +1,171 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Model.Error { OutOfBounds, InvalidTransform, InvalidData, Unsupported, TooLarge, Allocation, MissingAsset }
+
+pub struct ModelPart {
+    pub mesh: u64
+    pub material: u64 = 0
+    pub transform: Matrix
+}
+
+@derive(Copy)
+pub struct ModelSurface {
+    pub tint: Color = WHITE
+    pub image: Option<u64> = .None
+    pub double_sided: bool = false
+}
+
+pub linear struct Model {
+    priv clips: ModelAnimations
+    priv skin: NativeSkin
+    priv geometry: Vec<Mesh>
+    priv parts: Vec<ModelPart>
+    priv surfaces: Vec<ModelSurface>
+    priv images: Vec<Vec<u8>>
+}
+
+/// Starts a private construction transaction. Only nonempty models escape the builders.
+priv fn empty_model() -> Model {
+    model_with_clips(ModelAnimations { raw: NativeAnimations {} })
+}
+
+/// Adopts the imported clip library so partial construction can use normal model teardown.
+priv fn model_with_clips(move clips: ModelAnimations) -> Model {
+    let surfaces = Vec.new<ModelSurface>()
+    surfaces.push(ModelSurface {})
+    Model { clips: move clips, skin: NativeSkin {}, geometry: Vec.new<Mesh>(),
+            parts: Vec.new<ModelPart>(), surfaces: move surfaces, images: Vec.new<Vec<u8>>() }
+}
+
+/// Takes one CPU mesh and places it at the origin with white material slot zero.
+/// Close the model or transfer it to `TextureDevice.take_model`.
+pub fn Model.from_mesh(move mesh: Mesh) -> Model {
+    let model = empty_model()
+    let _index = model.add_mesh(move mesh)
+    move model
+}
+
+/// Adds one owned mesh and one identity part with material zero. Returns the part index.
+pub fn Model.add_mesh(mut model: Model, move mesh: Mesh) -> u64 {
+    let index = model.parts.len()
+    model.parts.push(ModelPart { mesh: model.geometry.len(), transform: Matrix.identity() })
+    model.geometry.push_linear(move mesh)
+    index
+}
+
+/// Releases each unique mesh once, including geometry shared between several parts.
+pub fn Model.close(move model: Model) needs { Meshes } {
+    let Model { clips, skin, geometry, parts, surfaces, images } = move model
+    Meshes.skin_close(skin)
+    ModelAnimations.close(move clips)
+    for mesh in move geometry { Mesh.close(move mesh) }
+}
+
+/// Counts unique meshes. Several parts can share one mesh.
+pub fn Model.mesh_count(model: Model) -> u64 { model.geometry.len() }
+
+/// Borrows local CPU geometry without transferring ownership or permitting edits.
+pub fn Model.mesh(model: Model, index: u64) -> Option<view Mesh> {
+    if index >= model.geometry.len() { return .None }
+    .Some(model.geometry[index])
+}
+
+/// Counts independently positioned drawables in submission order.
+pub fn Model.part_count(model: Model) -> u64 { model.parts.len() }
+
+/// Copies a part's mesh index, material index and local-to-model matrix, or returns None.
+pub fn Model.part(model: Model, index: u64) -> Option<ModelPart> {
+    if index >= model.parts.len() { return .None }
+    .Some(copy_part(model.parts[index]))
+}
+
+/// Counts material slots, including the default white material at index zero.
+pub fn Model.material_count(model: Model) -> u64 { model.surfaces.len() }
+
+/// Returns the diffuse color and optional index of the stored encoded image.
+pub fn Model.material(model: Model, index: u64) -> Option<ModelSurface> {
+    if index >= model.surfaces.len() { return .None }
+    .Some(model.surfaces[index])
+}
+
+/// Borrows an imported diffuse image's encoded bytes, or returns None out of range.
+pub fn Model.image_bytes(model: Model, index: u64) -> Option<view Vec<u8>> { model.images.get_view(index) }
+
+/// Adds an untextured diffuse color and returns its material index.
+pub fn Model.add_material(mut model: Model, tint: Color) -> u64 {
+    let index = model.surfaces.len()
+    model.surfaces.push(ModelSurface { tint })
+    index
+}
+
+/// The renderer, bounds and picking must all use the same affine coordinate space.
+priv fn model_affine(matrix: Matrix) -> bool {
+    for row in 0u64..3 {
+        for col in 0u64..4 {
+            if !matrix.rows[row][col].is_finite() { return false }
+        }
+    }
+    matrix.rows[3][0] == 0.0 && matrix.rows[3][1] == 0.0 && matrix.rows[3][2] == 0.0 && matrix.rows[3][3] == 1.0
+}
+
+/// Checks both references and the transform before publishing any change.
+priv fn check_part(model: Model, part: ModelPart) fails { Model.Error } {
+    if part.mesh >= model.mesh_count() || part.material >= model.material_count() { fail .OutOfBounds }
+    if !model_affine(part.transform) { fail .InvalidTransform }
+}
+
+/// Adds a placement of existing geometry without copying it. Returns the new part index.
+pub fn Model.add_part(mut model: Model, part: ModelPart) -> u64 fails { Model.Error } {
+    check_part(model, part)?
+    let index = model.parts.len()
+    model.parts.push(copy_part(part))
+    index
+}
+
+/// Changes a placement, mesh or material assignment. Invalid changes leave the old part intact.
+pub fn Model.set_part(mut model: Model, index: u64, part: ModelPart) fails { Model.Error } {
+    if index >= model.parts.len() { fail .OutOfBounds }
+    check_part(model, part)?
+    model.parts[index] = copy_part(part)
+}
+
+/// Computes tight axis-aligned bounds over stored positions after part and world transforms.
+/// Rejects non-affine matrices and non-finite results, including overflow during composition.
+pub fn Model.bounds(model: Model, transform: Matrix) -> BoundingBox needs { Meshes, CameraMath } fails { Model.Error } {
+    if !model_affine(transform) { fail .InvalidTransform }
+    let box = BoundingBox { min: Vector3 {}, max: Vector3 {} }
+    for i in 0..model.parts.len() {
+        let part = model.parts[i]
+        let matrix = part.transform.then(transform)
+        if !Meshes.expand_bounds(model.geometry[part.mesh].raw, matrix, i == 0, mut box) { fail .InvalidTransform }
+    }
+    box
+}
+
+@derive(Copy)
+pub struct ModelHit { pub part: u64, pub hit: RayHit }
+
+/// Picks the nearest transformed triangle. Equal distances prefer the first part.
+/// Like `hit_mesh`, distances are world units. Invalid transforms and misses return None.
+pub fn Ray.hit_model(ray: Ray, model: Model, transform: Matrix) -> Option<ModelHit> needs { CameraMath, Collision } {
+    if !model_affine(transform) { return .None }
+    let best: Option<ModelHit> = .None
+    for i in 0..model.parts.len() {
+        let part = model.parts[i]
+        let matrix = part.transform.then(transform)
+        if !model_affine(matrix) { return .None }
+        if ray.hit_mesh(model.geometry[part.mesh], matrix) is .Some(hit) {
+            if best is .Some(previous) {
+                if hit.distance >= previous.hit.distance { continue }
+            }
+            best = .Some(ModelHit { part: i, hit })
+        }
+    }
+    best
+}
+
+/// Returns independent placement data, never a mutable alias into the model.
+priv fn copy_part(part: ModelPart) -> ModelPart {
+    ModelPart { mesh: part.mesh, material: part.material, transform: part.transform }
+}

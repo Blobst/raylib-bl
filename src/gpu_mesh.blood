@@ -1,0 +1,71 @@
+namespace raylib
+
+pub linear struct GpuMesh { priv geometry: Mesh, priv device: view TextureDevice }
+
+@derive(Copy, Eq)
+pub enum Mesh.Usage { Static, Dynamic }
+
+/// Transfers the mesh to the renderer. The CPU arrays stay available for picking and software
+/// drawing. `Dynamic` hints at frequent updates; either usage permits edits. Failure releases
+/// the input mesh. Defer `GpuMesh.close(move uploaded)` or consume it with `into_mesh`.
+pub fn TextureDevice.take_mesh(device: TextureDevice, move mesh: Mesh, usage: Mesh.Usage) -> GpuMesh from { device }
+    needs { Graphics, Diagnostics, Meshes } fails { Mesh.Error } {
+    let Mesh { raw } = move mesh
+    let code = Graphics.mesh_upload(mut raw, usage == .Dynamic)
+    if code != 0 {
+        Meshes.close(raw)
+        check_mesh(code)?
+    }
+    GpuMesh { geometry: Mesh { raw }, device }
+}
+
+/// Borrows the current CPU mirror. It cannot be closed, transferred or edited independently.
+pub fn GpuMesh.mesh(uploaded: GpuMesh) -> view Mesh { uploaded.geometry }
+
+/// Flushes pending drawing, releases the device buffers and returns the original CPU geometry
+/// including successful edits. The result can outlive the device.
+pub fn GpuMesh.into_mesh(move uploaded: GpuMesh) -> Mesh needs { Graphics, Diagnostics } {
+    let GpuMesh { geometry, device } = move uploaded
+    let Mesh { raw } = move geometry
+    Graphics.mesh_detach(mut raw)
+    Mesh { raw }
+}
+
+/// Releases device and CPU storage, including generated tangents.
+pub fn GpuMesh.close(move uploaded: GpuMesh) needs { Graphics, Diagnostics, Meshes } {
+    let mesh = GpuMesh.into_mesh(move uploaded)
+    Mesh.close(move mesh)
+}
+
+/// Updates a range of positions and the CPU mirror. The offset counts vertices, not bytes.
+/// Bad ranges or non-finite inputs fail before upload. Nonempty edits invalidate tangents.
+pub fn GpuMesh.update_positions(mut uploaded: GpuMesh, first: i32, values: [Vector3])
+    needs { Graphics, Diagnostics, Meshes } fails { Mesh.Error } {
+    check_mesh(Graphics.mesh_vectors(mut uploaded.geometry.raw, false, first, values))?
+}
+
+/// Updates finite normals on the renderer and CPU. The offset counts vertices. Invalidates tangents.
+pub fn GpuMesh.update_normals(mut uploaded: GpuMesh, first: i32, values: [Vector3])
+    needs { Graphics, Diagnostics, Meshes } fails { Mesh.Error } {
+    check_mesh(Graphics.mesh_vectors(mut uploaded.geometry.raw, true, first, values))?
+}
+
+/// Updates finite UVs on the renderer and CPU. The offset counts vertices. Invalidates tangents.
+pub fn GpuMesh.update_uvs(mut uploaded: GpuMesh, first: i32, values: [Vector2])
+    needs { Graphics, Diagnostics, Meshes } fails { Mesh.Error } {
+    check_mesh(Graphics.mesh_uvs(mut uploaded.geometry.raw, first, values))?
+}
+
+/// Draws the uploaded geometry using the active shader, a white diffuse map and the supplied tint.
+/// The transform is applied at draw time and does not change the mesh's local bounds.
+pub fn Scene3D.draw_mesh(scene: Scene3D, uploaded: GpuMesh, transform: Matrix, tint: Color) needs { Graphics } {
+    Graphics.mesh_draw(uploaded.geometry.raw, transform, NativeTexture {}, tint)
+}
+
+/// Borrows an uploaded diffuse texture for this draw only. Render attachments have inverted
+/// rows and are rejected rather than silently flipping the mesh's UV mapping.
+pub fn Scene3D.draw_textured_mesh(scene: Scene3D, uploaded: GpuMesh, transform: Matrix, texture: Texture, tint: Color)
+    needs { Graphics } fails { Mesh.Error } {
+    if texture.inverted { fail .RenderAttachment }
+    Graphics.mesh_draw(uploaded.geometry.raw, transform, texture.raw, tint)
+}

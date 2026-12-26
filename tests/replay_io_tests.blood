@@ -1,0 +1,100 @@
+namespace raylib
+
+test "recording reads a stock raylib line and comment without a duration header" {
+    let track = InputRecording.decode("# Automation events\r\nc 1\r\ne 35 2 65 0 0 0 // Event: INPUT_KEY_DOWN\r\n")?
+    assert track.frame_count() == 36
+    assert track.event(0) == .Some(RecordedInput { frame: 35, event: .KeyState { key: .Known(.A), down: true } })
+}
+
+test "recording preserves trailing idle frames across text export" {
+    let track = InputRecording.decode("# raylib-bl frames 15\nc 1\ne 2 7 -311 29 0 0\n")?
+    let copy = InputRecording.decode(track.encode())?
+    assert copy.frame_count() == 15
+    assert copy.event(0) == .Some(RecordedInput { frame: 2, event: .MousePosition { x: -311, y: 29 } })
+}
+
+test "recording keeps the duration of a completely idle session" {
+    let track = InputRecording.decode("# raylib-bl frames 12\nc 0\n")?
+    assert InputRecording.decode(track.encode())?.frame_count() == 12
+}
+
+test "recording loads a file by content instead of its extension" {
+    provide { std.sys.MemFs } {
+        let track = InputRecording.decode("c 1\ne 3 13 2 3 -12345 0")?
+        track.save("movement.bin")?
+        let copy = InputRecording.load("movement.bin")?
+        assert copy.event(0) == .Some(RecordedInput { frame: 3, event: .GamepadMotion { slot: 2, axis: .RightY, value: -12345 } })
+    }
+}
+
+test "recording rejects a missing count" {
+    let result = try InputRecording.decode("# no list")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording rejects an event before the count" {
+    let result = try InputRecording.decode("e 0 2 65 0 0 0\nc 1")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording rejects a second count" {
+    let result = try InputRecording.decode("c 0\nc 0")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording never accepts a truncated list" {
+    let result = try InputRecording.decode("c 2\ne 0 1 65 0 0 0")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording rejects incomplete event parameters" {
+    let result = try InputRecording.decode("c 1\ne 0 1 65 0 0")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording rejects extra fields before a comment" {
+    let result = try InputRecording.decode("c 1\ne 0 1 65 0 0 0 8 // trailing")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording rejects embedded NUL even inside a comment" {
+    let result = try InputRecording.decode("c 0\n#\0")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording rejects an oversized count before allocating events" {
+    let result = try InputRecording.decode("c 16385")
+    assert result is .Err(.Full)
+}
+
+test "recording rejects decimal overflow rather than narrowing a key" {
+    let result = try InputRecording.decode("c 1\ne 0 2 4294967361 0 0 0")
+    assert result is .Err(.InvalidData)
+}
+
+test "recording cannot end before its last event" {
+    let result = try InputRecording.decode("# raylib-bl frames 9\nc 1\ne 9 1 65 0 0 0")
+    assert result is .Err(.InvalidFrame)
+}
+
+test "recording rejects decreasing timestamps" {
+    let result = try InputRecording.decode("c 2\ne 9 2 65 0 0 0\ne 8 1 65 0 0 0")
+    assert result is .Err(.InvalidFrame)
+}
+
+test "recording rejects negative frame numbers" {
+    let result = try InputRecording.decode("c 1\ne -1 7 1 2 0 0")
+    assert result is .Err(.InvalidFrame)
+}
+
+test "recording rejects a frame with no representable end" {
+    let result = try InputRecording.decode("c 1\ne 2147483647 7 1 2 0 0")
+    assert result is .Err(.InvalidFrame)
+}
+
+test "recording refuses raylib window and action events" {
+    for kind in 18..24 {
+        let result = try InputRecording.decode("c 1\ne 0 $kind 0 0 0 0")
+        assert result is .Err(.UnsupportedEvent)
+    }
+}

@@ -1,0 +1,61 @@
+namespace raylib
+
+test "arrow keys map to the raylib key codes" {
+    assert key_code(.Right) == 262
+    assert key_code(.Left) == 263
+    assert key_code(.Down) == 264
+    assert key_code(.Up) == 265
+}
+
+test "movement keys use uppercase ASCII codes" {
+    assert key_code(.W) == 87
+    assert key_code(.A) == 65
+    assert key_code(.S) == 83
+    assert key_code(.D) == 68
+}
+
+test "keypad enter has its own code" {
+    assert key_code(.Enter) == 257
+    assert key_code(.KeypadEnter) == 335
+}
+
+test "left and right control have distinct native codes" {
+    assert key_code(.LeftControl) == 341
+    assert key_code(.RightControl) == 345
+}
+
+test "the screenshot key maps to F12" {
+    assert key_code(.F12) == 301
+}
+
+test "disabling keyboard exit uses the null key" {
+    assert exit_key_code(.None) == 0
+}
+
+test "the exit shortcut uses the same native code as polling" {
+    assert exit_key_code(.Some(.Escape)) == 256
+}
+
+test "an unnamed key is absent rather than an empty string" {
+    assert decode_input_name([0u8; 4], 0)? is .None
+}
+
+test "a key name uses only the reported UTF-8 bytes" {
+    let bytes = [0xc3u8, 0xa9u8, 0xffu8, 0xffu8]
+    assert decode_input_name(bytes, 2)? == .Some("é")
+}
+
+test "a key name can fill all four bytes" {
+    let bytes = [0xf0u8, 0x9fu8, 0x8eu8, 0xb5u8]
+    assert decode_input_name(bytes, 4)? == .Some("🎵")
+}
+
+test "a key name never slices beyond its native destination" {
+    let result = try decode_input_name([0u8; 4], 5)
+    assert result is .Err(std.Malformed { at: 4 })
+}
+
+test "a malformed layout name retains the invalid byte offset" {
+    let result = try decode_input_name([0x61u8, 0xffu8], 2)
+    assert result is .Err(std.Malformed { at: 1 })
+}

@@ -1,0 +1,10 @@
+--- a/src/external/cgltf.h
++++ b/src/external/cgltf.h
+@@ -6047,6 +6047,7 @@
+ 			{
+ 				out_sampler->interpolation = cgltf_interpolation_type_cubic_spline;
+ 			}
++			else return CGLTF_ERROR_JSON;
+ 			++i;
+ 		}
+ 		else if (cgltf_json_strcmp(tokens + i, json_chunk, "extras") == 0)

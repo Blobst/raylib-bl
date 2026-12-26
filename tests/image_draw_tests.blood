@@ -1,0 +1,87 @@
+namespace raylib
+
+test "image rectangle gradient preserves the order of the corner colors" {
+    provide { Images } {
+        let image = Image.solid(4, 2, BLANK)?
+        defer Image.close(move image)
+        let box = Rectangle { x: 0.0, y: 0.0, width: 4.0, height: 2.0 }
+        image.draw_rectangle_gradient(box, BLACK, Color { r: 200, g: 0, b: 0 }, WHITE, BLUE)
+        assert image.pixel(0, 1)? == Color { r: 100, g: 0, b: 0 }
+    }
+}
+
+test "image negative slope keeps both endpoints" {
+    provide { Images } {
+        let image = Image.solid(7, 3, BLACK)?
+        defer Image.close(move image)
+        image.draw_line_at(0, 2, 6, 0, WHITE)
+        assert image.pixel(0, 2)? == WHITE && image.pixel(6, 0)? == WHITE
+    }
+}
+
+test "image collinear gradient vertices leave the canvas alone" {
+    provide { Images } {
+        let image = Image.solid(4, 4, WHITE)?
+        defer Image.close(move image)
+        let p = Vector2 { x: 2.0, y: 2.0 }
+        image.draw_triangle_gradient(Triangle { a: p, b: p, c: p }, RED, BLUE, GREEN)
+        assert image.pixel(2, 2)? == WHITE
+    }
+}
+
+test "image draw clips the left part of the source" {
+    provide { Images } {
+        let dst = Image.solid(3, 2, RED)?
+        defer Image.close(move dst)
+        let src = Image.from_pixels(3, 1, [WHITE, GREEN, BLUE])?
+        defer Image.close(move src)
+        dst.draw_image(src, -1, 1, WHITE)?
+        assert dst.pixel(0, 1)? == GREEN && dst.pixel(1, 1)? == BLUE && dst.pixel(2, 1)? == RED
+    }
+}
+
+test "image completely offscreen grayscale blit cannot underflow the row size" {
+    provide { Images } {
+        let dst = Image.from_bytes(1, 1, .Grayscale, [44u8])?
+        defer Image.close(move dst)
+        let src = Image.from_bytes(1, 1, .Grayscale, [25u8])?
+        defer Image.close(move src)
+        dst.draw_image(src, 5, 0, WHITE)?
+        assert dst.pixel(0, 0)?.r == 44
+    }
+}
+
+test "image RGB source still receives an opaque tint" {
+    provide { Images } {
+        let dst = Image.solid(2, 2, RED)?
+        defer Image.close(move dst)
+        let src = Image.from_bytes(1, 1, .Rgb8, [255u8; 3])?
+        defer Image.close(move src)
+        dst.draw_image(src, 1, 0, BLUE)?
+        assert dst.pixel(1, 0)? == BLUE
+    }
+}
+
+test "image scaled blit extracts the chosen column first" {
+    provide { Images } {
+        let dst = Image.solid(4, 2, BLACK)?
+        defer Image.close(move dst)
+        let src = Image.from_pixels(2, 1, [RED, BLUE])?
+        defer Image.close(move src)
+        let part = ClipRect { x: 1, y: 0, width: 1, height: 1 }
+        let target = ClipRect { x: 1, y: 0, width: 3, height: 2 }
+        dst.draw_scaled_image(src, part, target, WHITE)?
+        assert dst.pixel(0, 1)? == BLACK && dst.pixel(3, 1)? == BLUE
+    }
+}
+
+test "image rotated blit pivots around the source top left" {
+    provide { Images } {
+        let dst = Image.solid(4, 3, BLANK)?
+        defer Image.close(move dst)
+        let src = Image.from_pixels(2, 1, [RED, BLUE])?
+        defer Image.close(move src)
+        dst.draw_transformed_image(src, Vector2 { x: 2.0, y: 0.0 }, 90.0, 1.0, WHITE)?
+        assert dst.pixel(1, 0)? == RED && dst.pixel(1, 1)? == BLUE
+    }
+}

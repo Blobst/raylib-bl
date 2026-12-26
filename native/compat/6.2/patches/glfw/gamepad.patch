@@ -1,0 +1,44 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -1344,4 +1344,7 @@
+             GLFWgamepadstate state = { 0 };
+             int result = glfwGetGamepadState(i, &state); // This remaps all gamepads so they have their buttons mapped like an xbox controller
++            // A disconnect callback can run inside glfwGetGamepadState().
++            if (!CORE.Input.Gamepad.ready[i]) continue;
++            rlb_mapped[i] = result == GLFW_TRUE;
+             if (result == GLFW_FALSE) // No joystick is connected, no gamepad mapping or an error occurred
+             {
+@@ -1871,7 +1874,12 @@
+         if (glfwJoystickPresent(i))
+         {
+-          CORE.Input.Gamepad.ready[i] = true;
+-          CORE.Input.Gamepad.axisCount[i] = GLFW_GAMEPAD_AXIS_LAST + 1;
+-          snprintf(CORE.Input.Gamepad.name[i], MAX_GAMEPAD_NAME_LENGTH, "%s", glfwGetJoystickName(i));
++            CORE.Input.Gamepad.ready[i] = true;
++            CORE.Input.Gamepad.axisCount[i] = GLFW_GAMEPAD_AXIS_LAST + 1;
++            // raylib otherwise reports half-pressed triggers before the first poll.
++            CORE.Input.Gamepad.axisState[i][GAMEPAD_AXIS_LEFT_TRIGGER] = -1.0f;
++            CORE.Input.Gamepad.axisState[i][GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
++            rlb_mapped[i] = glfwJoystickIsGamepad(i);
++            const char *name = glfwGetJoystickName(i);
++            if (name) snprintf(CORE.Input.Gamepad.name[i], MAX_GAMEPAD_NAME_LENGTH, "%s", name);
+         }
+     }
+@@ -2234,8 +2242,16 @@
+             // only copy up to (MAX_GAMEPAD_NAME_LENGTH -1) to destination string
+             memset(CORE.Input.Gamepad.name[jid], 0, MAX_GAMEPAD_NAME_LENGTH);
+-            snprintf(CORE.Input.Gamepad.name[jid], MAX_GAMEPAD_NAME_LENGTH, "%s", glfwGetJoystickName(jid));
++            const char *name = glfwGetJoystickName(jid);
++            if (name) snprintf(CORE.Input.Gamepad.name[jid], MAX_GAMEPAD_NAME_LENGTH, "%s", name);
+         }
+         else if (event == GLFW_DISCONNECTED)
+         {
++            // Never compare a new controller with the previous occupant of this slot.
++            CORE.Input.Gamepad.ready[jid] = false;
++            rlb_mapped[jid] = false;
++            CORE.Input.Gamepad.axisCount[jid] = 0;
++            memset(CORE.Input.Gamepad.currentButtonState[jid], 0, sizeof CORE.Input.Gamepad.currentButtonState[jid]);
++            memset(CORE.Input.Gamepad.previousButtonState[jid], 0, sizeof CORE.Input.Gamepad.previousButtonState[jid]);
++            memset(CORE.Input.Gamepad.axisState[jid], 0, sizeof CORE.Input.Gamepad.axisState[jid]);
+             memset(CORE.Input.Gamepad.name[jid], 0, MAX_GAMEPAD_NAME_LENGTH);
+         }

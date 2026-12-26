@@ -1,0 +1,85 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum PixelFormat {
+    Grayscale, GrayAlpha, Rgb565, Rgb8, Rgba5551, Rgba4444, Rgba8
+    R32, Rgb32, Rgba32, R16, Rgb16, Rgba16
+    Dxt1Rgb, Dxt1Rgba, Dxt3Rgba, Dxt5Rgba, Etc1Rgb, Etc2Rgb, Etc2EacRgba
+    PvrtRgb, PvrtRgba, Astc4x4Rgba, Astc8x8Rgba
+}
+
+@derive(Copy, Eq)
+pub enum PixelFormat.SizeError { InvalidSize, TooLarge }
+
+@derive(Copy, Eq)
+pub enum PixelFormat.Error { UnsupportedFormat, BufferTooSmall, InvalidChannel }
+
+/// Maps each layout to its raylib 6.2 pixel format, independent of Blood enum layout.
+priv fn pixel_format_code(format: PixelFormat) -> i32 {
+    match format {
+        .Grayscale => 1,
+        .GrayAlpha => 2,
+        .Rgb565 => 3,
+        .Rgb8 => 4,
+        .Rgba5551 => 5,
+        .Rgba4444 => 6,
+        .Rgba8 => 7,
+        .R32 => 8,
+        .Rgb32 => 9,
+        .Rgba32 => 10,
+        .R16 => 11,
+        .Rgb16 => 12,
+        .Rgba16 => 13,
+        .Dxt1Rgb => 14,
+        .Dxt1Rgba => 15,
+        .Dxt3Rgba => 16,
+        .Dxt5Rgba => 17,
+        .Etc1Rgb => 18,
+        .Etc2Rgb => 19,
+        .Etc2EacRgba => 20,
+        .PvrtRgb => 21,
+        .PvrtRgba => 22,
+        .Astc4x4Rgba => 23,
+        .Astc8x8Rgba => 24,
+    }
+}
+
+/// Returns the byte count for one tightly packed level, without headers, row padding or mipmaps.
+/// Compressed formats round up to whole blocks, with a two-by-two block minimum for PVRT.
+/// Nonpositive dimensions fail with `InvalidSize`; sizes of 2,147,483,647 bytes or more
+/// fail with `TooLarge` before raylib could overflow or log a warning. No storage is allocated.
+pub fn PixelFormat.data_size(format: PixelFormat, width: i32, height: i32) -> u64
+    needs { ColorMath } fails { PixelFormat.SizeError } {
+    if width <= 0 || height <= 0 { fail .InvalidSize }
+    let size = ColorMath.data_size(width, height, pixel_format_code(format))
+    if size == 0 { fail .TooLarge }
+    size.to_u64()
+}
+
+/// Translates the native pixel adapter's status without losing the reason for a rejected slice.
+priv fn check_pixel(status: i32) fails { PixelFormat.Error } {
+    if status == 1 { fail .UnsupportedFormat }
+    if status == 2 { fail .BufferTooSmall }
+    if status == 3 { fail .InvalidChannel }
+}
+
+/// Reads the first pixel of a borrowed, possibly unaligned byte slice in native byte order.
+/// All 13 uncompressed formats are readable. R16 and R32 are half and single precision;
+/// a single channel becomes opaque gray. Non-finite or out-of-range (outside 0 to 1)
+/// float channels fail with `InvalidChannel`. Compressed data fails with `UnsupportedFormat`
+/// and a short slice with `BufferTooSmall`. Extra bytes are ignored.
+pub fn PixelFormat.read_pixel(format: PixelFormat, data: [u8]) -> Color
+    needs { ColorMath } fails { PixelFormat.Error } {
+    let result = BLANK
+    check_pixel(ColorMath.read_pixel(pixel_format_code(format), data, mut result))?
+    result
+}
+
+/// Writes one pixel in native byte order, leaving any following bytes untouched.
+/// Grayscale, GrayAlpha, Rgb565, Rgb8, Rgba5551, Rgba4444 and Rgba8 are writable.
+/// Float and compressed layouts fail with `UnsupportedFormat`; a short slice fails with
+/// `BufferTooSmall`. No bytes are written on failure. Rgba5551 sets alpha above 50/255.
+pub fn PixelFormat.write_pixel(format: PixelFormat, mut data: [u8], color: Color)
+    needs { ColorMath } fails { PixelFormat.Error } {
+    check_pixel(ColorMath.write_pixel(pixel_format_code(format), mut data, color))?
+}

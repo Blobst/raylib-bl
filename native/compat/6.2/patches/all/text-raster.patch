@@ -1,0 +1,11 @@
+--- a/src/rtextures.c
++++ b/src/rtextures.c
+@@ -1566,7 +1566,7 @@
+         {
+             // NOTE: Fixed line spacing of 1.5 line-height
+             // TODO: Support custom line spacing defined by user
+-            textOffsetY += (font.baseSize + font.baseSize/2);
++            textOffsetY += (font.baseSize + 2);
+             textOffsetX = 0;
+         }
+         else

@@ -1,0 +1,155 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeFont {
+    size: i32 = 0
+    count: i32 = 0
+    padding: i32 = 0
+    texture: NativeTexture = NativeTexture {}
+    recs: u64 = 0
+    glyphs: u64 = 0
+    group: u64 = 0
+}
+
+pub linear struct FontAtlas { priv raw: NativeFont, priv pixels: Image }
+pub linear struct Font { priv raw: NativeFont, priv atlas: Texture }
+
+@derive(Copy, Eq)
+pub enum Font.Error {
+    InvalidSize, InvalidCodepoint, InvalidSpacing, InvalidTransform, TooLarge, Allocation
+    Decode, NoGlyphs, InvalidBitmap, DefaultUnavailable, Unknown(i32)
+}
+
+@derive(Copy, Eq)
+pub enum Font.Raster { Smooth, Bitmap, Sdf }
+
+/// Converts native preparation statuses, distinguishing missing glyphs from unusable font data.
+priv fn check_font(status: i32) fails { Font.Error } {
+    match status {
+        0 => (), 2 => fail .TooLarge, 3 => fail .Allocation, 8 => fail .Decode,
+        11 => fail .NoGlyphs, 12 => fail .InvalidCodepoint, 13 => fail .InvalidBitmap,
+        n => fail .Unknown(n),
+    }
+}
+
+/// Rejects surrogate halves and values outside Unicode before any glyph lookup.
+priv fn font_scalar(point: i32) fails { Font.Error } {
+    if point < 0 || point > 1114111 || (point >= 55296 && point <= 57343) { fail .InvalidCodepoint }
+}
+
+/// Bounds the requested atlas work before raylib allocates individual glyph bitmaps.
+priv fn font_request(size: i32, points: [i32]) fails { Font.Error } {
+    if size < 1 || size > 512 { fail .InvalidSize }
+    if points.len() > 16384 { fail .TooLarge }
+    let count = if points.len() == 0 { 95u64 } else { points.len() }
+    if count * size.to_u64() * size.to_u64() > 33554432 { fail .TooLarge }
+    for point in points { font_scalar(point)? }
+}
+
+/// Bakes trusted single-face TTF or OTF bytes without a display. The bytes are not retained.
+/// An empty list requests ASCII 32–126. Missing characters are skipped; no matches fail.
+/// Sizes are 1–512 px, with up to 16,384 scalars and 16,777,216 atlas pixels.
+/// Input is limited to 256 MiB and count times size squared to 33,554,432.
+/// SDF stores distance in alpha for a suitable shader. Close the atlas or move it to `take_font`.
+/// The underlying stb parser is not safe for untrusted input, even with length checks.
+pub fn FontAtlas.decode(bytes: [u8], size: i32, points: [i32], raster: Font.Raster) -> FontAtlas
+    needs { Images } fails { Font.Error } {
+    font_request(size, points)?
+    let raw = NativeFont {}
+    let pixels = NativeImage {}
+    let mode: i32 = match raster { .Smooth => 0, .Bitmap => 1, .Sdf => 2 }
+    check_font(Images.font_prepare(mut raw, mut pixels, bytes, size, points, mode))?
+    FontAtlas { raw, pixels: Image { raw: pixels } }
+}
+
+/// Reads a trusted regular font file of at most 256 MiB, then bakes it like `decode`.
+/// Oversized files fail with `std.sys.IoError`. No graphics context is needed.
+pub fn FontAtlas.load(path: str, size: i32, points: [i32], raster: Font.Raster) -> FontAtlas
+    needs { Images, std.sys.Fs } fails { Font.Error, std.sys.IoError } {
+    FontAtlas.decode(read_asset(path)?, size, points, raster)?
+}
+
+/// Copies an XNA-style bitmap font. Use a solid key-colored outer border and equal gutters
+/// between glyphs of equal height. Non-key runs on each top row define consecutive scalars
+/// starting at `first`. Invalid layouts and more than 256 glyphs fail. Key pixels become clear.
+pub fn FontAtlas.from_image(image: Image, key: Color, first: i32) -> FontAtlas
+    needs { Images } fails { Font.Error } {
+    font_scalar(first)?
+    let raw = NativeFont {}
+    let pixels = NativeImage {}
+    check_font(Images.font_bitmap(mut raw, mut pixels, image.raw, key, first))?
+    FontAtlas { raw, pixels: Image { raw: pixels } }
+}
+
+/// Releases all CPU glyphs, rectangles and atlas pixels. Do not close after `take_font`.
+pub fn FontAtlas.close(move atlas: FontAtlas) needs { Images } {
+    let FontAtlas { raw, pixels } = move atlas
+    Image.close(move pixels)
+    Images.font_data_close(raw)
+}
+
+/// Borrows the CPU atlas for pixel access, PNG encoding or duplication.
+pub fn FontAtlas.image(atlas: FontAtlas) -> view Image { atlas.pixels }
+
+/// Returns the rasterization height in pixels, before any drawing scale.
+pub fn FontAtlas.base_size(atlas: FontAtlas) -> i32 { atlas.raw.size }
+
+/// Returns the number of glyphs actually present, not the requested count.
+pub fn FontAtlas.glyph_count(atlas: FontAtlas) -> i32 { atlas.raw.count }
+
+/// Uploads an atlas and transfers its metrics to a device-bound font. Consumes the atlas
+/// even on failure. The device must outlive the font. Register `defer raylib.Font.close(move font)`.
+pub fn TextureDevice.take_font(device: TextureDevice, move atlas: FontAtlas) -> Font from { device }
+    needs { Images, Graphics, Diagnostics } fails { Texture.Error } {
+    let FontAtlas { raw, pixels } = move atlas
+    errdefer Images.font_data_close(raw)
+    let texture = device.take_image(move pixels)?
+    raw.texture = texture.raw
+    Font { raw, atlas: move texture }
+}
+
+/// Loads a trusted TTF or OTF file at the requested size with smooth ASCII glyphs.
+/// Uses Blood's filesystem. Loading never silently falls back to the built-in font.
+/// For other character sets or in-memory bytes, prepare a `FontAtlas` and call `take_font`.
+pub fn TextureDevice.load_font(device: TextureDevice, path: str, size: i32) -> Font from { device }
+    needs { std.sys.Fs, Images, Graphics, Diagnostics } fails { std.sys.IoError, Font.Error, Texture.Error } {
+    let atlas = FontAtlas.load(path, size, [], .Smooth)?
+    device.take_font(move atlas)?
+}
+
+/// Acquires a handle to the built-in font or fails if the context has none.
+/// Close this handle like any other font. Only the context releases its shared pixels.
+pub fn TextureDevice.default_font(device: TextureDevice) -> Font
+    needs { Graphics } fails { Font.Error } {
+    let raw = NativeFont {}
+    if !Graphics.font_default(mut raw) { fail .DefaultUnavailable }
+    Font { raw, atlas: Texture { raw: raw.texture, device, inverted: false } }
+}
+
+/// Flushes queued draws before releasing a custom font. Shared default glyphs stay live.
+pub fn Font.close(move font: Font) needs { Images, Graphics, Diagnostics } {
+    let Font { raw, atlas } = move font
+    if raw.group == 0 {
+        let Texture { raw: shared, device, inverted } = move atlas
+    } else {
+        Texture.close(move atlas)
+        Images.font_data_close(raw)
+    }
+}
+
+/// Returns the baked glyph height in pixels.
+pub fn Font.base_size(font: Font) -> i32 { font.raw.size }
+
+/// Returns the actual number of glyphs accessible in the atlas.
+pub fn Font.glyph_count(font: Font) -> i32 { font.raw.count }
+
+/// Borrows the atlas for sprite drawing or readback. It cannot be released separately.
+pub fn Font.texture(font: Font) -> view Texture { font.atlas }
+
+/// Selects a filter for a custom atlas. The default font is shared and cannot be changed.
+/// A font has only one mip level. See `Texture.set_filter` for renderer limits.
+pub fn Font.set_filter(mut font: Font, filter: Texture.Filter)
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    if font.raw.group == 0 { fail .Unsupported }
+    font.atlas.set_filter(filter)?
+}

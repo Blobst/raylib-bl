@@ -1,0 +1,54 @@
+namespace raylib
+
+test "a missing selection is not a failed clipboard transfer" {
+    assert !clipboard_available(-13)?
+}
+
+test "a successful empty selection remains present" {
+    assert clipboard_available(0)?
+}
+
+test "a stalled clipboard owner reports a timeout" {
+    let result = try clipboard_available(-10)
+    assert result is .Err(.Timeout)
+}
+
+test "a clipboard read without Wayland keyboard focus is not an empty selection" {
+    let result = try clipboard_available(-9)
+    assert result is .Err(.NotFocused)
+}
+
+test "an oversized selection fails instead of returning a prefix" {
+    let result = try clipboard_available(-12)
+    assert result is .Err(.TooLarge)
+}
+
+test "clipboard write preserves a GLFW allocation failure" {
+    let result = try clipboard_available(65541)
+    assert result is .Err(.Glfw(.OutOfMemory))
+}
+
+test "clipboard PNG decoding preserves nonopaque pixels" {
+    provide { Images } {
+        let color = Color { r: 19, g: 42, b: 90, a: 121 }
+        let image = Image.solid(1, 1, color)?
+        defer Image.close(move image)
+        let decoded = clipboard_png(image.encode_png()?)?
+        defer Image.close(move decoded)
+        assert decoded.pixel(0, 0)? == color
+    }
+}
+
+/// Closes a successful decode so a rejected offer can be checked without leaking an image.
+priv fn check_png_offer(bytes: [u8]) needs { Images } fails { Image.Error } {
+    let image = clipboard_png(bytes)?
+    Image.close(move image)
+}
+
+test "a valid QOI payload masquerading as image/png is rejected" {
+    provide { Images } {
+        let data = [113u8, 111, 105, 102, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 255, 17, 48, 66, 250, 0, 0, 0, 0, 0, 0, 0, 1]
+        let result = try check_png_offer(data)
+        assert result is .Err(.Decode)
+    }
+}

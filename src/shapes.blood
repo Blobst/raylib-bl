@@ -1,0 +1,245 @@
+namespace raylib
+
+/// Draws a one-pixel quad at the supplied floating-point position.
+pub fn Frame.draw_pixel(frame: Frame, position: Vector2, color: Color) needs { Graphics } {
+    Graphics.pixel(position, color)
+}
+
+/// Draws a segment using the renderer's native line primitive.
+pub fn Frame.draw_line(frame: Frame, line: Segment, color: Color) needs { Graphics } {
+    Graphics.line(line.start, line.end, color)
+}
+
+/// Draws a strip centered on the segment. Zero length or nonpositive thickness draws nothing.
+pub fn Frame.draw_thick_line(frame: Frame, line: Segment, thickness: f32, color: Color) needs { Graphics } {
+    Graphics.thick_line(line.start.x, line.start.y, line.end.x, line.end.y, thickness, color)
+}
+
+/// Connects consecutive points without closing the path. Fewer than two points draw nothing.
+/// More than 2,147,483,647 points fail with std.Overflow.
+pub fn Frame.draw_line_strip(frame: Frame, points: [Vector2], color: Color)
+    needs { Graphics } fails { std.Overflow } {
+    Graphics.line_strip(points, point_count(points.len())?, color)
+}
+
+/// Draws a filled circle in the current view. A nonpositive radius draws nothing.
+pub fn Frame.draw_circle(frame: Frame, center: Vector2, radius: f32, color: Color) needs { Graphics } {
+    Graphics.circle(center, radius, color)
+}
+
+/// Draws 36 outline segments. A negative radius reverses the offset from the center.
+pub fn Frame.draw_circle_outline(frame: Frame, center: Vector2, radius: f32, color: Color) needs { Graphics } {
+    Graphics.circle_outline(center, radius, color)
+}
+
+/// Draws a filled ellipse with 36 triangles. A negative radius flips its axis and can reverse winding.
+pub fn Frame.draw_ellipse(frame: Frame, center: Vector2, radius_x: f32, radius_y: f32, color: Color)
+    needs { Graphics } {
+    Graphics.ellipse(center, radius_x, radius_y, color)
+}
+
+/// Draws 36 line segments using both radii as supplied, including zero and negative values.
+pub fn Frame.draw_ellipse_outline(frame: Frame, center: Vector2, radius_x: f32, radius_y: f32, color: Color)
+    needs { Graphics } {
+    Graphics.ellipse_outline(center, radius_x, radius_y, color)
+}
+
+/// Draws a filled rectangle from its top-left corner. Signed dimensions are passed through.
+pub fn Frame.draw_rectangle(frame: Frame, rect: Rectangle, color: Color) needs { Graphics } {
+    Graphics.rectangle(rect, color)
+}
+
+/// Draws a border inside the rectangle for positive thickness, capped at half its shorter side.
+/// Negative thickness draws outside. Zero thickness submits four zero-area strips.
+pub fn Frame.draw_rectangle_outline(frame: Frame, rect: Rectangle, thickness: f32, color: Color)
+    needs { Graphics } {
+    Graphics.rectangle_outline(rect, thickness, color)
+}
+
+/// Fills the triangle. Supply counterclockwise vertices to avoid back-face culling.
+pub fn Frame.draw_triangle(frame: Frame, triangle: Triangle, color: Color) needs { Graphics } {
+    Graphics.triangle(triangle.a.x, triangle.a.y, triangle.b.x, triangle.b.y,
+                      triangle.c.x, triangle.c.y, color)
+}
+
+/// Draws all three edges using native line primitives.
+pub fn Frame.draw_triangle_outline(frame: Frame, triangle: Triangle, color: Color) needs { Graphics } {
+    Graphics.triangle_outline(triangle.a, triangle.b, triangle.c, color)
+}
+
+/// Fills triangles sharing the first vertex. Repeat the first rim vertex to close the fan.
+/// Fewer than three points draw nothing. More than 2,147,483,647 fail with std.Overflow.
+pub fn Frame.draw_triangle_fan(frame: Frame, points: [Vector2], color: Color)
+    needs { Graphics } fails { std.Overflow } {
+    Graphics.triangle_fan(points, point_count(points.len())?, color)
+}
+
+/// Fills triangles from consecutive triples, alternating their winding.
+/// Fewer than three points draw nothing. More than 2,147,483,647 fail with std.Overflow.
+pub fn Frame.draw_triangle_strip(frame: Frame, points: [Vector2], color: Color)
+    needs { Graphics } fails { std.Overflow } {
+    Graphics.triangle_strip(points, point_count(points.len())?, color)
+}
+
+/// Draws a one-pixel quad from integer coordinates in the current view.
+pub fn Frame.draw_pixel_at(frame: Frame, x: i32, y: i32, color: Color) needs { Graphics } {
+    Graphics.pixel_at(x, y, color)
+}
+
+/// Joins two integer positions with a native line.
+pub fn Frame.draw_line_at(frame: Frame, x1: i32, y1: i32, x2: i32, y2: i32, color: Color) needs { Graphics } {
+    Graphics.line_at(x1, y1, x2, y2, color)
+}
+
+/// Draws a smooth connection with linear x and cubic ease-in-out y in 24 steps.
+/// For explicit control points use `draw_spline_segment` instead.
+pub fn Frame.draw_bezier_line(frame: Frame, line: Segment, thickness: f32, color: Color) needs { Graphics } {
+    if thickness <= 0.0 || (line.start.x == line.end.x && line.start.y == line.end.y) { return }
+    Graphics.bezier_line(line.start, line.end, thickness, color)
+}
+
+/// Checks that raylib's f32 dash accumulator can still advance one unit at the far end.
+priv fn check_dash_length(line: Segment) fails { std.Overflow } {
+    let dx = line.end.x - line.start.x
+    let dy = line.end.y - line.start.y
+    let squared = dx * dx + dy * dy
+    if !squared.is_finite() || squared > 16777216.0 * 16777216.0 { fail std.Overflow {} }
+}
+
+/// Draws a thin dashed line. Dash and gap are lengths in the current view.
+/// A zero dash or a line shorter than one pattern draws solid. A non-finite length or
+/// one above 16,777,216 fails with `std.Overflow` instead of stalling the native loop.
+pub fn Frame.draw_dashed_line(frame: Frame, line: Segment, dash: u16, gap: u16, color: Color)
+    needs { Graphics } fails { std.Overflow } {
+    check_dash_length(line)?
+    Graphics.dashed_line(line.start, line.end, dash.to_i32(), gap.to_i32(), color)
+}
+
+/// Fills a counterclockwise triangle, interpolating colors at vertices a, b and c respectively.
+pub fn Frame.draw_triangle_gradient(frame: Frame, triangle: Triangle, a: Color, b: Color, c: Color)
+    needs { Graphics } {
+    Graphics.triangle_gradient(triangle.a, triangle.b, triangle.c, a, b, c)
+}
+
+/// Outlines a counterclockwise triangle. Positive thickness fills inward up to the inradius;
+/// negative thickness grows outward. Collinear vertices or zero thickness draw nothing.
+pub fn Frame.draw_thick_triangle_outline(frame: Frame, triangle: Triangle, thickness: f32, color: Color)
+    needs { Graphics } {
+    let a = triangle.a
+    let b = triangle.b
+    let c = triangle.c
+    if thickness == 0.0 || (b.x - a.x) * (c.y - a.y) == (b.y - a.y) * (c.x - a.x) { return }
+    Graphics.thick_triangle_outline(a, b, c, thickness, color)
+}
+
+/// Fills a rectangle from its integer top-left position and signed dimensions.
+pub fn Frame.draw_rectangle_at(frame: Frame, x: i32, y: i32, width: i32, height: i32, color: Color)
+    needs { Graphics } {
+    Graphics.rectangle_at(x, y, width, height, color)
+}
+
+/// Fills a rectangle given separate top-left and size vectors.
+pub fn Frame.draw_sized_rectangle(frame: Frame, position: Vector2, size: Vector2, color: Color) needs { Graphics } {
+    Graphics.sized_rectangle(position, size, color)
+}
+
+/// Places the rectangle's local origin at (rect.x, rect.y), then rotates clockwise in degrees.
+/// Use half its width and height as the origin to rotate around the center.
+pub fn Frame.draw_rotated_rectangle(frame: Frame, rect: Rectangle, origin: Vector2, rotation: f32, color: Color)
+    needs { Graphics } {
+    Graphics.rotated_rectangle(rect, origin, rotation, color)
+}
+
+/// Fills a rectangle with a gradient from its top edge to its bottom edge.
+pub fn Frame.draw_vertical_gradient(frame: Frame, x: i32, y: i32, width: i32, height: i32, top: Color, bottom: Color)
+    needs { Graphics } {
+    Graphics.vertical_gradient(x, y, width, height, top, bottom)
+}
+
+/// Fills a rectangle with a gradient from its left edge to its right edge.
+pub fn Frame.draw_horizontal_gradient(frame: Frame, x: i32, y: i32, width: i32, height: i32, left: Color, right: Color)
+    needs { Graphics } {
+    Graphics.horizontal_gradient(x, y, width, height, left, right)
+}
+
+/// Interpolates four vertex colors across a rectangle's two triangles.
+/// Supply colors counterclockwise: top left, bottom left, bottom right, top right.
+pub fn Frame.draw_rectangle_gradient(frame: Frame, rect: Rectangle, top_left: Color, bottom_left: Color,
+                                     bottom_right: Color, top_right: Color) needs { Graphics } {
+    Graphics.rectangle_gradient(rect, top_left, bottom_left, bottom_right, top_right)
+}
+
+/// Outlines an integer rectangle with four thin lines rather than the strips of `draw_rectangle_outline`.
+pub fn Frame.draw_rectangle_outline_at(frame: Frame, x: i32, y: i32, width: i32, height: i32, color: Color)
+    needs { Graphics } {
+    Graphics.rectangle_outline_at(x, y, width, height, color)
+}
+
+@derive(Copy)
+pub struct RegularPolygon {
+    pub center: Vector2
+    pub sides: u16
+    pub radius: f32
+    pub rotation: f32 = 0.0
+}
+
+/// Fills a regular polygon. The first vertex starts to the right, rotated clockwise in degrees.
+/// Radius reaches a vertex. Fewer than three sides produce a triangle.
+pub fn Frame.draw_polygon(frame: Frame, polygon: RegularPolygon, color: Color) needs { Graphics } {
+    Graphics.polygon(polygon.center, polygon.sides.to_i32(), polygon.radius, polygon.rotation, color)
+}
+
+/// Draws the edges of a regular polygon with native lines. The minimum is three sides.
+pub fn Frame.draw_polygon_outline(frame: Frame, polygon: RegularPolygon, color: Color) needs { Graphics } {
+    Graphics.polygon_outline(polygon.center, polygon.sides.to_i32(), polygon.radius, polygon.rotation, color)
+}
+
+/// Draws the regular polygon's border inward for positive thickness and outward for negative.
+/// A zero radius draws nothing. The minimum is three sides.
+pub fn Frame.draw_thick_polygon_outline(frame: Frame, polygon: RegularPolygon, thickness: f32, color: Color)
+    needs { Graphics } {
+    if polygon.radius == 0.0 { return }
+    Graphics.thick_polygon_outline(polygon.center, polygon.sides.to_i32(), polygon.radius, polygon.rotation,
+                                   thickness, color)
+}
+
+/// Fills a circle around an integer center. A nonpositive radius draws nothing.
+pub fn Frame.draw_circle_at(frame: Frame, x: i32, y: i32, radius: f32, color: Color) needs { Graphics } {
+    Graphics.circle_at(x, y, radius, color)
+}
+
+/// Outlines a circle around an integer center with 36 thin line segments.
+pub fn Frame.draw_circle_outline_at(frame: Frame, x: i32, y: i32, radius: f32, color: Color) needs { Graphics } {
+    Graphics.circle_outline_at(x, y, radius, color)
+}
+
+/// Draws the band between radius and radius minus thickness. Negative thickness grows outward.
+pub fn Frame.draw_thick_circle_outline(frame: Frame, center: Vector2, radius: f32, thickness: f32, color: Color)
+    needs { Graphics } {
+    Graphics.thick_circle_outline(center, radius, thickness, color)
+}
+
+/// Fills a circle with a radial gradient from the center to the rim using 36 triangles.
+pub fn Frame.draw_circle_gradient(frame: Frame, center: Vector2, radius: f32, inner: Color, outer: Color)
+    needs { Graphics } {
+    Graphics.circle_gradient(center, radius, inner, outer)
+}
+
+/// Draws a filled ellipse around an integer center with signed horizontal and vertical radii.
+pub fn Frame.draw_ellipse_at(frame: Frame, x: i32, y: i32, radius_x: f32, radius_y: f32, color: Color)
+    needs { Graphics } {
+    Graphics.ellipse_at(x, y, radius_x, radius_y, color)
+}
+
+/// Draws 36 thin segments around an ellipse with an integer center.
+pub fn Frame.draw_ellipse_outline_at(frame: Frame, x: i32, y: i32, radius_x: f32, radius_y: f32, color: Color)
+    needs { Graphics } {
+    Graphics.ellipse_outline_at(x, y, radius_x, radius_y, color)
+}
+
+/// Draws an elliptical border. Negative thickness grows outward. Positive thickness reaching
+/// either radius fills the ellipse.
+pub fn Frame.draw_thick_ellipse_outline(frame: Frame, center: Vector2, radius_x: f32, radius_y: f32,
+                                        thickness: f32, color: Color) needs { Graphics } {
+    Graphics.thick_ellipse_outline(center, radius_x, radius_y, thickness, color)
+}

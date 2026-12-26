@@ -1,0 +1,61 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum SplineKind { Linear, Basis, CatmullRom, QuadraticBezier, CubicBezier }
+
+@derive(Copy)
+pub enum SplineSegment {
+    Linear(Vector2, Vector2)
+    Basis(Vector2, Vector2, Vector2, Vector2)
+    CatmullRom(Vector2, Vector2, Vector2, Vector2)
+    QuadraticBezier(Vector2, Vector2, Vector2)
+    CubicBezier(Vector2, Vector2, Vector2, Vector2)
+}
+
+/// Evaluates the segment without a window. The parameter runs from 0 to 1, not by distance.
+/// Linear and Bézier curves run from the first point to the last. Catmull–Rom runs between
+/// the middle points. A uniform cubic B-spline generally misses its control points.
+/// Values outside the interval extrapolate; raylib does not clamp the result.
+@inline(always)
+pub fn SplineSegment.point(segment: SplineSegment, t: f32) -> Vector2 needs { SplineMath } {
+    match segment {
+        .Linear(a, b) => SplineMath.linear(a, b, t),
+        .Basis(a, b, c, d) => SplineMath.basis(a, b, c, d, t),
+        .CatmullRom(a, b, c, d) => SplineMath.catmull_rom(a, b, c, d, t),
+        .QuadraticBezier(a, b, c) => SplineMath.quadratic(a, b, c, t),
+        .CubicBezier(a, b, c, d) => SplineMath.cubic(a, b, c, d, t),
+    }
+}
+
+/// Draws a single span without end caps. Curved spans use 24 subdivisions.
+/// Supply the endpoints first and last for Béziers, with controls in traversal order.
+/// Nonpositive thickness draws nothing.
+pub fn Frame.draw_spline_segment(frame: Frame, segment: SplineSegment, thickness: f32, color: Color)
+    needs { Graphics } {
+    if thickness <= 0.0 { return }
+    match segment {
+        .Linear(a, b) => Graphics.segment_linear(a, b, thickness, color),
+        .Basis(a, b, c, d) => Graphics.segment_basis(a, b, c, d, thickness, color),
+        .CatmullRom(a, b, c, d) => Graphics.segment_catmull_rom(a, b, c, d, thickness, color),
+        .QuadraticBezier(a, b, c) => Graphics.segment_quadratic(a, b, c, thickness, color),
+        .CubicBezier(a, b, c, d) => Graphics.segment_cubic(a, b, c, d, thickness, color),
+    }
+}
+
+/// Draws a borrowed path. Linear joins consecutive pairs. Basis and Catmull–Rom use
+/// sliding groups of four with round caps at the two ends of the path. After the first
+/// point, supply one control and an endpoint per quadratic or two controls and an endpoint
+/// per cubic. Incomplete spans and nonpositive thickness draw nothing.
+/// More than 2,147,483,647 points fail with `std.Overflow`.
+pub fn Frame.draw_spline(frame: Frame, kind: SplineKind, points: [Vector2], thickness: f32, color: Color)
+    needs { Graphics } fails { std.Overflow } {
+    let count = point_count(points.len())?
+    if thickness <= 0.0 { return }
+    match kind {
+        .Linear => Graphics.spline_linear(points, count, thickness, color),
+        .Basis => Graphics.spline_basis(points, count, thickness, color),
+        .CatmullRom => Graphics.spline_catmull_rom(points, count, thickness, color),
+        .QuadraticBezier => Graphics.spline_quadratic(points, count, thickness, color),
+        .CubicBezier => Graphics.spline_cubic(points, count, thickness, color),
+    }
+}

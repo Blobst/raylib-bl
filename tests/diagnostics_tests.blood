@@ -1,0 +1,19 @@
+namespace raylib
+
+test "zero GLFW code means no error" {
+    assert glfw_error(0) is .None
+}
+
+test "unknown GLFW error retains the native code" {
+    assert glfw_error(70000) is .Some(.Unknown(70000))
+}
+
+test "a missing standard cursor is a typed GLFW failure" {
+    let result = try check_glfw(65547)
+    assert result is .Err(.CursorUnavailable)
+}
+
+test "an unsupported pointer lock is distinct from a missing cursor shape" {
+    let result = try check_glfw(65548)
+    assert result is .Err(.FeatureUnavailable)
+}

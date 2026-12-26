@@ -1,0 +1,138 @@
+namespace raylib
+
+@repr(C) @derive(Copy, Eq)
+pub struct Color { pub r: u8, pub g: u8, pub b: u8, pub a: u8 = 255 }
+
+pub const LIGHTGRAY: Color = Color { r: 200, g: 200, b: 200 }
+pub const GRAY: Color = Color { r: 130, g: 130, b: 130 }
+pub const DARKGRAY: Color = Color { r: 80, g: 80, b: 80 }
+pub const YELLOW: Color = Color { r: 253, g: 249, b: 0 }
+pub const GOLD: Color = Color { r: 255, g: 203, b: 0 }
+pub const ORANGE: Color = Color { r: 255, g: 161, b: 0 }
+pub const PINK: Color = Color { r: 255, g: 109, b: 194 }
+pub const RED: Color = Color { r: 230, g: 41, b: 55 }
+pub const MAROON: Color = Color { r: 190, g: 33, b: 55 }
+pub const GREEN: Color = Color { r: 0, g: 228, b: 48 }
+pub const LIME: Color = Color { r: 0, g: 158, b: 47 }
+pub const DARKGREEN: Color = Color { r: 0, g: 117, b: 44 }
+pub const SKYBLUE: Color = Color { r: 102, g: 191, b: 255 }
+pub const BLUE: Color = Color { r: 0, g: 121, b: 241 }
+pub const DARKBLUE: Color = Color { r: 0, g: 82, b: 172 }
+pub const PURPLE: Color = Color { r: 200, g: 122, b: 255 }
+pub const VIOLET: Color = Color { r: 135, g: 60, b: 190 }
+pub const DARKPURPLE: Color = Color { r: 112, g: 31, b: 126 }
+pub const BEIGE: Color = Color { r: 211, g: 176, b: 131 }
+pub const BROWN: Color = Color { r: 127, g: 106, b: 79 }
+pub const DARKBROWN: Color = Color { r: 76, g: 63, b: 47 }
+pub const WHITE: Color = Color { r: 255, g: 255, b: 255 }
+pub const BLACK: Color = Color { r: 0, g: 0, b: 0 }
+pub const BLANK: Color = Color { r: 0, g: 0, b: 0, a: 0 }
+pub const MAGENTA: Color = Color { r: 255, g: 0, b: 255 }
+pub const RAYWHITE: Color = Color { r: 245, g: 245, b: 245 }
+
+@repr(C) @derive(Copy)
+pub struct NormalizedColor { pub r: f32, pub g: f32, pub b: f32, pub a: f32 = 1.0 }
+
+@repr(C) @derive(Copy)
+pub struct Hsv { pub hue: f32, pub saturation: f32, pub value: f32 }
+
+@derive(Copy, Eq)
+pub enum Color.Error { NonFinite, OutOfRange }
+
+/// Rejects non-finite values before raylib converts any channel to an unsigned byte.
+priv fn finite_factor(value: f32) -> f32 fails { Color.Error } {
+    if !value.is_finite() { fail .NonFinite }
+    value
+}
+
+/// Checks an inclusive component range for conversions that do not clamp in raylib.
+priv fn check_component(value: f32, maximum: f32) fails { Color.Error } {
+    let component = finite_factor(value)?
+    if component < 0.0 || component > maximum { fail .OutOfRange }
+}
+
+/// Compares all four channels using raylib. Blood's `==` gives the same result without a service.
+pub fn Color.is_equal(color: Color, other: Color) -> bool needs { ColorMath } {
+    ColorMath.equal(color, other)
+}
+
+/// Returns the unsigned number `0xRRGGBBAA`, independent of machine byte order.
+pub fn Color.to_hex(color: Color) -> u32 needs { ColorMath } {
+    ColorMath.hex(color)
+}
+
+/// Unpacks `0xRRGGBBAA`. Include the low alpha byte (`FF` for opaque).
+pub fn Color.from_hex(value: u32) -> Color needs { ColorMath } {
+    ColorMath.from_hex(value)
+}
+
+/// Converts RGBA bytes to four fractions in the inclusive range 0 to 1.
+pub fn Color.normalized(color: Color) -> NormalizedColor needs { ColorMath } {
+    ColorMath.normalized(color)
+}
+
+/// Converts four fractions to RGBA bytes, truncating toward zero after scaling by 255.
+/// Non-finite channels fail with `NonFinite`; values outside 0 to 1 fail with `OutOfRange`.
+pub fn Color.from_normalized(rgba: NormalizedColor) -> Color needs { ColorMath } fails { Color.Error } {
+    check_component(rgba.r, 1.0)?
+    check_component(rgba.g, 1.0)?
+    check_component(rgba.b, 1.0)?
+    check_component(rgba.a, 1.0)?
+    ColorMath.from_normalized(rgba)
+}
+
+/// Returns hue in degrees and saturation and value in 0 to 1, discarding alpha.
+/// Grays have zero hue and saturation. Conversion back to RGB can lose precision.
+pub fn Color.to_hsv(color: Color) -> Hsv needs { ColorMath } {
+    ColorMath.hsv(color)
+}
+
+/// Builds an opaque color from hue in 0 to 360 degrees and saturation and value in 0 to 1.
+/// Ranges include both endpoints. Invalid components fail with `NonFinite` or `OutOfRange`.
+pub fn Color.from_hsv(hsv: Hsv) -> Color needs { ColorMath } fails { Color.Error } {
+    check_component(hsv.hue, 360.0)?
+    check_component(hsv.saturation, 1.0)?
+    check_component(hsv.value, 1.0)?
+    ColorMath.from_hsv(hsv.hue, hsv.saturation, hsv.value)
+}
+
+/// Replaces alpha, rather than multiplying it. Finite values clamp to 0 to 1.
+/// Like `with_alpha`, fails with `NonFinite` for NaN or infinity.
+pub fn Color.fade(color: Color, alpha: f32) -> Color needs { ColorMath } fails { Color.Error } {
+    ColorMath.fade(color, finite_factor(alpha)?)
+}
+
+/// Sets alpha to the truncated product of 255 and a fraction clamped to 0 to 1.
+/// Non-finite values fail with `NonFinite`. RGB is unchanged.
+pub fn Color.with_alpha(color: Color, alpha: f32) -> Color needs { ColorMath } fails { Color.Error } {
+    ColorMath.alpha(color, finite_factor(alpha)?)
+}
+
+/// Multiplies corresponding RGBA bytes and divides each product by 255, rounding down.
+pub fn Color.tint(color: Color, tint: Color) -> Color needs { ColorMath } {
+    ColorMath.tint(color.r, color.g, color.b, color.a, tint)
+}
+
+/// Moves RGB toward black at -1 or white at 1, preserving alpha.
+/// Raylib clamps finite factors to that range. Non-finite factors fail with `NonFinite`.
+pub fn Color.brightness(color: Color, factor: f32) -> Color needs { ColorMath } fails { Color.Error } {
+    ColorMath.brightness(color, finite_factor(factor)?)
+}
+
+/// Adjusts RGB contrast around mid-gray, preserving alpha.
+/// Raylib clamps finite factors to -1 to 1. Non-finite factors fail with `NonFinite`.
+pub fn Color.contrast(color: Color, factor: f32) -> Color needs { ColorMath } fails { Color.Error } {
+    ColorMath.contrast(color, finite_factor(factor)?)
+}
+
+/// Composites a tinted source over this destination using raylib's integer alpha blend.
+/// Use `WHITE` for no tint. The destination alpha participates in the result.
+pub fn Color.alpha_blend(dst: Color, src: Color, tint: Color) -> Color needs { ColorMath } {
+    ColorMath.blend(dst, src.r, src.g, src.b, src.a, tint)
+}
+
+/// Interpolates each RGBA byte from this color at 0 to the other color at 1.
+/// Raylib clamps finite factors to that range. Non-finite factors fail with `NonFinite`.
+pub fn Color.lerp(color: Color, other: Color, factor: f32) -> Color needs { ColorMath } fails { Color.Error } {
+    ColorMath.lerp(color, other, finite_factor(factor)?)
+}

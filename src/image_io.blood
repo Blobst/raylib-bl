@@ -1,0 +1,132 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct EncodedAsset { data: u64 = 0, size: u64 = 0 }
+
+pub linear struct ImageAnimation { priv raw: NativeImage, priv frames: i32 }
+
+/// Decodes a single image from borrowed bytes using the appropriate raylib entry point.
+priv fn decode_image(bytes: [u8], file: bool) -> Image needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    let frames = 0i32
+    check_image(Images.decode(mut raw, bytes, false, file, mut frames))?
+    Image { raw }
+}
+
+/// Decodes a trusted PNG, BMP, QOI or first GIF frame. The input stays yours.
+/// Format is detected from the bytes. Encoded input is limited to 256 MiB;
+/// decoding can fail on bad data, unsupported formats, size limits or allocation.
+pub fn Image.decode(bytes: [u8]) -> Image needs { Images } fails { Image.Error } {
+    decode_image(bytes, false)?
+}
+
+/// Reads a file through Blood's filesystem and decodes it like `Image.decode`.
+/// Requires a regular file of at most 256 MiB. Read and size failures report `std.sys.IoError`.
+pub fn Image.load(path: str) -> Image needs { Images, std.sys.Fs } fails { Image.Error, std.sys.IoError } {
+    decode_image(read_asset(path)?, true)?
+}
+
+/// Copies one tightly packed level in a writable integer pixel format, native byte order.
+/// A short slice fails with `BufferTooSmall`. Extra bytes are ignored.
+pub fn Image.from_bytes(width: i32, height: i32, format: PixelFormat, bytes: [u8]) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.raw(mut raw, bytes, width, height, pixel_format_code(format)))?
+    Image { raw }
+}
+
+/// Reads one tightly packed level from a regular file, skipping `header` bytes.
+/// Only the pixel range is read. Missing header or pixel bytes fail with `BufferTooSmall`.
+/// The format must be one of the seven integer layouts supported by `Image.from_bytes`.
+pub fn Image.load_raw(path: str, width: i32, height: i32, format: PixelFormat, header: u64) -> Image
+    needs { Images, std.sys.Fs } fails { Image.Error, std.sys.IoError } {
+    let size = 0u64
+    check_image(Images.raw_size(width, height, pixel_format_code(format), mut size))?
+    let bytes = std.bytes.Bytes.new()
+    {
+        let fd = std.sys.Fs.open(path, .ReadNonBlock)?
+        defer std.sys.Fs.close(move fd)?
+        let stat = std.sys.Fs.stat_fd(fd)?
+        if stat.kind != .File {
+            let kind: std.sys.IoKind = if stat.kind == .Dir { .IsDir } else { .Invalid }
+            fail std.sys.IoError { kind, path: path.clone() }
+        }
+        if header > stat.len || size > stat.len - header { fail Image.Error.BufferTooSmall }
+        if std.sys.Fs.read_at(fd, header, size, mut bytes)? != size { fail Image.Error.BufferTooSmall }
+    }
+    Image.from_bytes(width, height, format, bytes)?
+}
+
+/// Copies the encoder's owned result into a Blood vector and releases the native allocation.
+priv fn encode_image(image: Image, kind: i32, name: std.ffi.CStr) -> Vec<u8>
+    needs { Images } fails { Image.Error } {
+    let encoded = EncodedAsset {}
+    check_image(Images.encode(image.raw, kind, name, mut encoded))?
+    let bytes = Vec.filled(encoded.size, 0u8)
+    Images.take(encoded, mut bytes)
+    bytes
+}
+
+/// Encodes the base level as PNG, expanding packed 16-bit colors before encoding.
+/// Returns owned bytes. Native allocation and encoding failures leave the image unchanged.
+pub fn Image.encode_png(image: Image) -> Vec<u8> needs { Images } fails { Image.Error } {
+    encode_image(image, 0, c"")?
+}
+
+/// Writes the base level as PNG, replacing an existing file regardless of extension.
+/// Encoding completes before the file is opened. Filesystem failures are not atomic.
+pub fn Image.save_png(image: Image, path: str)
+    needs { Images, std.sys.Fs } fails { Image.Error, std.sys.IoError } {
+    std.sys.Fs.write(path, encode_image(image, 1, c"")?)?
+}
+
+/// Exports a C byte array and dimension macros using raylib's uppercased identifier.
+/// Use 1–63 ASCII letters, digits or underscores, beginning with a letter. An embedded
+/// NUL fails with `std.Malformed`. File replacement is not atomic.
+pub fn Image.export_code(image: Image, path: str, name: str)
+    needs { Images, std.sys.Fs } fails { Image.Error, std.sys.IoError, std.Malformed } {
+    if name.len() > 63 { fail .InvalidArgument }
+    provide { std.mem.Arena } {
+        let bytes = encode_image(image, 2, std.ffi.CStr.from_str(name)?)?
+        std.sys.Fs.write(path, bytes)?
+    }
+}
+
+/// Creates an immutable owner of contiguous frames. A still image counts as one frame.
+priv fn decode_animation(bytes: [u8], file: bool) -> ImageAnimation needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    let frames = 0i32
+    check_image(Images.decode(mut raw, bytes, true, file, mut frames))?
+    ImageAnimation { raw, frames }
+}
+
+/// Decodes all frames of a trusted GIF, or a single still image. Raylib discards delays.
+/// Frame storage is limited to 256 MiB. Close the animation even if no frames are copied.
+pub fn ImageAnimation.decode(bytes: [u8]) -> ImageAnimation needs { Images } fails { Image.Error } {
+    decode_animation(bytes, false)?
+}
+
+/// Reads a regular file of at most 256 MiB, then decodes all frames.
+/// Oversized files fail with `std.sys.IoError` before decoding.
+pub fn ImageAnimation.load(path: str) -> ImageAnimation
+    needs { Images, std.sys.Fs } fails { Image.Error, std.sys.IoError } {
+    decode_animation(read_asset(path)?, true)?
+}
+
+/// Returns the number of frames in playback order.
+pub fn ImageAnimation.frame_count(animation: ImageAnimation) -> i32 { animation.frames }
+
+/// Copies a zero-based frame. The new image can outlive the animation and must be closed.
+pub fn ImageAnimation.frame(animation: ImageAnimation, index: i32) -> Image
+    needs { Images } fails { Image.Error } {
+    if index < 0 || index >= animation.frames { fail .OutOfBounds }
+    let raw = NativeImage {}
+    check_image(Images.duplicate(animation.raw, mut raw, index))?
+    Image { raw }
+}
+
+/// Releases the contiguous frame data without affecting previously copied images.
+pub fn ImageAnimation.close(move animation: ImageAnimation) needs { Images } {
+    let ImageAnimation { raw, frames } = move animation
+    Images.close(raw)
+}

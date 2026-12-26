@@ -1,0 +1,10 @@
+namespace raylib
+
+test "the largest signed point count passes through" {
+    assert point_count(2147483647)? == 2147483647
+}
+
+test "an oversized point count fails before truncation" {
+    let result = try point_count(2147483648)
+    assert result is .Err(std.Overflow {})
+}

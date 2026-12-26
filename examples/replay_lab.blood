@@ -1,0 +1,154 @@
+namespace examples.replay_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const GRID: raylib.Color = raylib.Color { r: 49, g: 67, b: 98 }
+priv const MINT: raylib.Color = raylib.Color { r: 95, g: 237, b: 211 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 148, b: 110 }
+priv const FAINT: raylib.Color = raylib.Color { r: 165, g: 188, b: 220 }
+
+@derive(Copy)
+priv struct Dot { point: raylib.Vector2, held: bool = false }
+priv struct Trail { dots: [Dot; 144] = [Dot { point: raylib.Vector2 { x: 0.0, y: 0.0 } }; 144], count: u64 = 0 }
+
+/// Samples the same controls from a live window or a single replay frame.
+priv fn sample(mut trail: Trail, window: raylib.Window) needs { raylib.Input } {
+    let p = window.mouse_position()
+    let point = raylib.Vector2 { x: std.num.clamp(p.x, 50.0, 846.0), y: std.num.clamp(p.y, 100.0, 384.0) }
+    trail.dots[trail.count % 144] = Dot { point, held: window.is_mouse_button_down(.Left) }
+    trail.count += 1
+}
+
+/// Draws the last 144 samples as a tapered ribbon. Pressing the button changes its color.
+priv fn ribbon(frame: raylib.Frame, trail: Trail) needs { raylib.Graphics } {
+    frame.draw_vertical_gradient(32, 80, 832, 324, raylib.Color { r: 32, g: 48, b: 80 }, raylib.Color { r: 24, g: 32, b: 56 })
+    for x in 0i32..25 {
+        for y in 0i32..9 { frame.draw_circle_at(64 + 32 * x, 114 + 32 * y, 1.5, GRID) }
+    }
+    if trail.count == 0 { return }
+    let count = std.num.min(144u64, trail.count)
+    let previous = trail.dots[(trail.count - count) % 144].point
+    for i in 0..count {
+        let dot = trail.dots[(trail.count - count + i) % 144]
+        let radius = 1.0f32 + i.to_f32() * 6.0 / count.to_f32()
+        let color = if dot.held { PEACH } else { MINT }
+        let line = raylib.Segment { start: previous, end: dot.point }
+        frame.draw_thick_line(line, radius * 2.0, color)
+        frame.draw_circle(dot.point, radius, color)
+        if i % 18 == 0 { frame.draw_circle(dot.point, 2.0, raylib.WHITE) }
+        previous = dot.point
+    }
+    frame.draw_ring(previous, 14.0, 17.0, raylib.Arc {}, raylib.WHITE)
+    frame.draw_circle(previous, 6.0, INK)
+    frame.draw_circle(previous, 3.0, raylib.WHITE)
+}
+
+/// Shows progress in samples, independent of the display refresh rate.
+priv fn draw(frame: raylib.Frame, trail: Trail, mode: str, position: i32, total: i32, status: str)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    let accent = if mode == "RECORD" { PEACH } else { MINT }
+    frame.clear(INK)
+    frame.draw_text("Replay lab", 32, 22, 36, raylib.WHITE)?
+    frame.draw_circle_at(354, 40, 7.0, accent)
+    frame.draw_text(mode, 375, 30, 20, accent)?
+    frame.draw_text("$position / $total frames", 600, 30, 20, FAINT)?
+    ribbon(frame, trail)
+    frame.draw_rectangle_at(32, 417, 832, 6, GRID)
+    if total > 0 {
+        let width = (832i64 * position.to_i64() / total.to_i64()).to_i32()
+        frame.draw_rectangle_at(32, 417, width, 6, accent)
+        frame.draw_circle_at(32 + width, 420, 7.0, accent)
+    }
+    frame.draw_text(status, 32, 443, 20, FAINT)?
+    frame.draw_text("R   Record / stop", 32, 493, 20, PEACH)?
+    frame.draw_text("Space   Play / stop", 250, 493, 20, MINT)?
+    frame.draw_text("S   Save", 498, 493, 20, raylib.WHITE)?
+    frame.draw_text("Drop a file + Enter", 650, 493, 20, FAINT)?
+}
+
+/// Takes one path without opening it. A later Enter press authorizes the read.
+priv fn dropped(mut window: raylib.Window) -> str needs { raylib.Input } {
+    let paths = window.take_dropped_files() ?? return ""
+    if paths.len() != 1 { return "" }
+    paths[0].to_str() ?? ""
+}
+
+/// Advances once per draw. Only the trail reads simulated input, never the lab controls.
+priv fn play(mut window: raylib.Window, track: raylib.InputRecording) -> bool
+    needs { raylib.Input, raylib.WindowHost, raylib.Timing, raylib.Graphics, raylib.Diagnostics, raylib.Screenshots }
+    fails { raylib.Frame.TextError, raylib.Frame.ScreenshotError, std.Malformed } {
+    let player = track.replay()
+    let trail = Trail {}
+    while player.position() < track.frame_count() {
+        if player.position() > 0 {
+            if window.should_close() { return false }
+            if window.is_key_pressed(.Space) || window.has_dropped_files() { break }
+        }
+        let _advanced = player.next(window) { state => sample(mut trail, state) }
+        let frame = window.begin_frame()
+        defer raylib.Frame.finish(move frame)?
+        draw(frame, trail, "REPLAY", player.position(), track.frame_count(), "${track.event_count()} events   /   Watching the recorded pointer")?
+    }
+    true
+}
+
+/// Records up to ten seconds of input and replays the pointer trail at one sample per frame.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.TextError, raylib.Frame.ScreenshotError, std.Malformed } {
+    provide { raylib.Desktop, std.sys.Host } {
+        let window = raylib.Window.open(896, 544, "raylib • replay lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let track = raylib.InputRecorder.finish(move raylib.InputRecorder.new())
+        let recorder = raylib.InputRecorder.new()
+        let trail = Trail {}
+        let status = "Press R and move the mouse. Hold the left button to draw in coral."
+        let path = ""
+        let recording = false
+        let frames = 0i32
+        while !window.should_close() {
+            if window.is_key_pressed(.R) && !recording {
+                trail = Trail {}
+                frames = 0
+                recording = true
+                path = ""
+                status = "Recording all input. Press R again to finish."
+            }
+            if recording {
+                let stop = frames == 600 || (frames > 0 && window.is_key_pressed(.R))
+                if stop || (try recorder.capture(window)).is_err() {
+                    track = raylib.InputRecorder.finish(move recorder)
+                    recorder = raylib.InputRecorder.new()
+                    recording = false
+                    status = if stop { "Press Space to replay or S to save replay.rae." } else { "Capture stopped. Kept complete frames only." }
+                } else { frames += 1 }
+            } else if window.has_dropped_files() {
+                path = dropped(mut window)
+                status = if path.is_empty() { "Drop one local file with a UTF-8 path." } else { "Press Enter to read the dropped file as an input recording." }
+            } else if window.is_key_pressed(.Enter) && !path.is_empty() {
+                status = try {
+                    track = raylib.InputRecording.load(path)?
+                    "Recording loaded. Press Space to play."
+                } catch {
+                    std.sys.IoError { .. } => "Cannot read this file. Previous take kept.",
+                    raylib.InputRecording.Error.Full => "Recording too large. Previous take kept.",
+                    raylib.InputRecording.Error.UnsupportedEvent => "Unsupported event. Previous take kept.",
+                    raylib.InputRecording.Error.InvalidData | raylib.InputRecording.Error.InvalidParameter |
+                    raylib.InputRecording.Error.InvalidFrame => "Invalid recording. Previous take kept.",
+                }
+                path = ""
+            } else if window.is_key_pressed(.Space) && track.frame_count() > 0 {
+                if !play(mut window, track)? { break }
+                trail = Trail {}
+            } else if window.is_key_pressed(.S) && track.frame_count() > 0 {
+                status = try {
+                    track.save("replay.rae")?
+                    "Saved replay.rae. Drop it here to load it again."
+                } catch { std.sys.IoError { .. } => "Cannot write replay.rae." }
+            }
+            sample(mut trail, window)
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            if recording { draw(frame, trail, "RECORD", frames, 600, status)? }
+            else { draw(frame, trail, "LIVE", track.frame_count(), track.frame_count(), status)? }
+        }
+    }
+}

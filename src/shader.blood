@@ -1,0 +1,220 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeShader { id: u32 = 0, locations: u64 = 0 }
+
+@repr(C) @derive(Copy)
+priv struct NativeUniform { location: i32 = -1, kind: i32 = 0, count: i32 = 1, automatic: i32 = 0 }
+
+@repr(C) @derive(Copy)
+priv struct NativeSampler { unit: i32 = 0, previous: i32 = 0 }
+
+pub linear struct Shader { priv raw: NativeShader, priv device: view TextureDevice }
+
+@derive(Copy)
+pub struct Uniform { priv raw: NativeUniform, priv shader: view Shader }
+
+@derive(Copy, Eq)
+pub enum Shader.Error {
+    Unsupported, MissingSource, TooLong, VertexCompile, FragmentCompile, Link, Allocation, Device
+    MissingUniform, UnsupportedUniform, ReservedUniform, TypeMismatch, InvalidCount, InactiveShader
+    SamplerLimit, Unknown(i32)
+}
+
+@derive(Copy, Eq)
+pub enum Uniform.Kind { Float, Int, Uint, Bool, Matrix, Sampler2D }
+
+/// Separates shader compilation, program linking and sampler errors.
+priv fn check_shader(code: i32) fails { Shader.Error } {
+    match code {
+        0 => (), 1 => fail .VertexCompile, 2 => fail .FragmentCompile, 3 => fail .Link,
+        4 => fail .Allocation, 5 => fail .Unsupported, 6 => fail .MissingUniform,
+        7 => fail .InactiveShader, 8 => fail .SamplerLimit, 9 => fail .Device,
+        10 => fail .UnsupportedUniform, n => fail .Unknown(n),
+    }
+}
+
+/// Returns true for programmable OpenGL devices, false for the software framebuffer.
+pub fn TextureDevice.supports_shaders(device: TextureDevice) -> bool needs { Graphics } {
+    Graphics.shaders_supported()
+}
+
+/// Checks source or location name length before creating a temporary NUL-terminated copy.
+priv fn shader_text(text: str) -> std.ffi.CStr needs { std.mem.Arena } fails { Shader.Error, std.Malformed } {
+    if text.len() > 2147483647 { fail .TooLong }
+    std.ffi.CStr.from_str(text)?
+}
+
+/// Compiles and links trusted GLSL 330 sources on a desktop graphics device.
+/// An empty string selects raylib's default for that stage. Supply at least one stage.
+/// Embedded NULs are invalid. On compilation or link failure see `Diagnostic.next()` for details.
+/// The program borrows the device, not the source strings. Defer `Shader.close(move shader)`.
+pub fn TextureDevice.shader(device: TextureDevice, vertex: str, fragment: str) -> Shader from { device }
+    needs { Graphics, Diagnostics } fails { Shader.Error, std.Malformed } {
+    if vertex.len() == 0 && fragment.len() == 0 { fail .MissingSource }
+    let raw = NativeShader {}
+    provide { std.mem.Arena } {
+        check_shader(Graphics.shader_open(shader_text(vertex)?, shader_text(fragment)?, mut raw))?
+    }
+    Shader { raw, device }
+}
+
+/// Reads an optional UTF-8 stage without turning an empty file into a default shader.
+priv fn shader_source(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Shader.Error } {
+    if path.len() == 0 { return "" }
+    let source = std.sys.Fs.read_regular_bounded(path, 2147483647)?.into_str()?
+    if source.len() == 0 { fail .MissingSource }
+    source
+}
+
+/// Reads trusted UTF-8 GLSL files with Blood's filesystem, then compiles them like `shader`.
+/// Each file must be regular and fit the signed 32-bit source length or the read fails with `std.sys.IoError`.
+/// An empty path selects a default stage. An empty file or two omitted paths fail with `MissingSource`.
+pub fn TextureDevice.load_shader(device: TextureDevice, vertex_path: str, fragment_path: str) -> Shader from { device }
+    needs { Graphics, Diagnostics, std.sys.Fs } fails { Shader.Error, std.sys.IoError, std.Malformed } {
+    device.shader(shader_source(vertex_path)?, shader_source(fragment_path)?)?
+}
+
+/// Flushes queued draws and releases this program and its locations, never the built-in shader.
+pub fn Shader.close(move shader: Shader) needs { Graphics, Diagnostics } {
+    let Shader { raw, device } = move shader
+    Graphics.shader_close(raw)
+}
+
+/// Looks up a vertex input. Absent and optimized-out attributes return `None`.
+pub fn Shader.attribute(shader: Shader, name: str) -> Option<i32>
+    needs { Graphics } fails { Shader.Error, std.Malformed } {
+    provide { std.mem.Arena } {
+        let index = Graphics.shader_attribute(shader.raw, shader_text(name)?)
+        if index < 0 { return .None }
+        .Some(index)
+    }
+}
+
+/// Restricts array lookup to the base whose capacity is returned by GL reflection.
+priv fn check_uniform_name(name: str) fails { Shader.Error } {
+    if name.len() == 0 { fail .MissingUniform }
+    if name.contains("[") || name.contains("]") { fail .UnsupportedUniform }
+}
+
+/// Resolves an active uniform once. The returned handle borrows this program.
+/// For arrays use the base name, not an element index. Unused uniforms may be optimized
+/// out and report `MissingUniform`. Unsupported GLSL types report `UnsupportedUniform`.
+pub fn Shader.uniform(shader: Shader, name: str) -> Uniform from { shader }
+    needs { Graphics } fails { Shader.Error, std.Malformed } {
+    check_uniform_name(name)?
+    let raw = NativeUniform {}
+    provide { std.mem.Arena } {
+        check_shader(Graphics.shader_uniform(shader.raw, shader_text(name)?, mut raw))?
+    }
+    Uniform { raw, shader }
+}
+
+/// Returns the active GLSL location for inspection. It is local to the linked program.
+pub fn Uniform.location(uniform: Uniform) -> i32 { uniform.raw.location }
+
+/// Converts the validated native type to its scalar family or special upload operation.
+priv fn uniform_kind(code: i32) -> Uniform.Kind {
+    if code < 4 { return .Float }
+    if code < 8 { return .Int }
+    if code < 12 { return .Uint }
+    if code == 12 { return .Sampler2D }
+    if code == 13 { return .Matrix }
+    .Bool
+}
+
+/// Reports the scalar family of a scalar or vector, or the special matrix or sampler kind.
+pub fn Uniform.kind(uniform: Uniform) -> Uniform.Kind { uniform_kind(uniform.raw.kind) }
+
+/// Returns the number of scalar components in one active element.
+priv fn uniform_width(code: i32) -> i32 {
+    if code == 13 { return 16 }
+    if code >= 14 { return code - 13 }
+    code % 4 + 1
+}
+
+/// Returns 1–4 for numeric and boolean values, 16 for mat4 and 1 for sampler2D.
+pub fn Uniform.components(uniform: Uniform) -> i32 { uniform_width(uniform.raw.kind) }
+
+/// Returns the active array capacity in elements, or one for a non-array uniform.
+pub fn Uniform.count(uniform: Uniform) -> i32 { uniform.raw.count }
+
+/// Rejects renderer-controlled locations and mismatched uploads before touching GPU state.
+priv fn writable_uniform(raw: NativeUniform, kind: Uniform.Kind) fails { Shader.Error } {
+    if raw.automatic != 0 { fail .ReservedUniform }
+    let actual = uniform_kind(raw.kind)
+    if actual != kind && !(actual == .Bool && kind == .Int) { fail .TypeMismatch }
+}
+
+/// Converts a nonempty slice of complete elements to a bounded signed GL count.
+priv fn uniform_count(raw: NativeUniform, kind: Uniform.Kind, length: u64) -> i32 fails { Shader.Error } {
+    writable_uniform(raw, kind)?
+    let width = uniform_width(raw.kind).to_u64()
+    if length == 0 || length % width != 0 || length / width > raw.count.to_u64() { fail .InvalidCount }
+    (length / width).to_i32()
+}
+
+/// Sets a float scalar. Queued draws keep their previous value, even inside `with_shader`.
+pub fn Uniform.set_float(uniform: Uniform, value: f32) needs { Graphics } fails { Shader.Error } {
+    uniform.set_floats([value])?
+}
+
+/// Sets an int or bool scalar. Zero means false and any nonzero value means true.
+pub fn Uniform.set_int(uniform: Uniform, value: i32) needs { Graphics } fails { Shader.Error } {
+    uniform.set_ints([value])?
+}
+
+/// Sets a uint scalar, preserving all 32 bits.
+pub fn Uniform.set_uint(uniform: Uniform, value: u32) needs { Graphics } fails { Shader.Error } {
+    uniform.set_uints([value])?
+}
+
+/// Uploads one float vector or a prefix of a float or vector array, packed by component.
+/// Requires one or more whole elements within the active capacity. The slice is not retained.
+pub fn Uniform.set_floats(uniform: Uniform, values: [f32]) needs { Graphics } fails { Shader.Error } {
+    let count = uniform_count(uniform.raw, .Float, values.len())?
+    Graphics.shader_floats(uniform.shader.raw, uniform.raw, values, count)
+}
+
+/// Uploads packed int or bool scalars or vectors, including array prefixes.
+/// The slice must contain at least one complete element and no partial or excess elements.
+pub fn Uniform.set_ints(uniform: Uniform, values: [i32]) needs { Graphics } fails { Shader.Error } {
+    let count = uniform_count(uniform.raw, .Int, values.len())?
+    Graphics.shader_ints(uniform.shader.raw, uniform.raw, values, count)
+}
+
+/// Uploads packed uint scalars or vectors, including array prefixes, as for `set_ints`.
+pub fn Uniform.set_uints(uniform: Uniform, values: [u32]) needs { Graphics } fails { Shader.Error } {
+    let count = uniform_count(uniform.raw, .Uint, values.len())?
+    Graphics.shader_uints(uniform.shader.raw, uniform.raw, values, count)
+}
+
+/// Uploads one mat4 from `Matrix.rows`. Raylib handles the column-major GLSL representation.
+pub fn Uniform.set_matrix(uniform: Uniform, matrix: Matrix) needs { Graphics } fails { Shader.Error } {
+    writable_uniform(uniform.raw, .Matrix)?
+    Graphics.shader_matrix(uniform.shader.raw, uniform.raw, matrix)
+}
+
+/// Uses a linked program for the callback. Nested scopes restore their parent even on failure.
+/// Uniform values belong to the program and persist between scopes. `texture0`, `colDiffuse`
+/// and the renderer's active transformation matrices are supplied automatically at submission.
+pub fn Frame.with_shader(frame: Frame, shader: Shader, draw: |Frame| -> () fails E)
+    needs { Graphics } fails E {
+    let previous = NativeShader {}
+    Graphics.shader_begin(shader.raw, mut previous)
+    defer Graphics.shader_end(previous)
+    draw(frame)?
+}
+
+/// Borrows an extra sampler2D texture within its program's `with_shader` callback.
+/// Up to four distinct extra textures may be active. The previous binding is restored on
+/// every exit. The sampler reads raw UVs: flip v when mixing an uploaded image with a
+/// render attachment. The batch's primary `texture0` is selected by drawing, not here.
+pub fn Frame.with_sampler(frame: Frame, uniform: Uniform, texture: Texture, draw: |Frame| -> () fails E)
+    needs { Graphics } fails { Shader.Error, E } {
+    writable_uniform(uniform.raw, .Sampler2D)?
+    let saved = NativeSampler {}
+    check_shader(Graphics.sampler_begin(uniform.shader.raw, uniform.raw, texture.raw, mut saved))?
+    defer Graphics.sampler_end(uniform.shader.raw, uniform.raw, saved)
+    draw(frame)?
+}

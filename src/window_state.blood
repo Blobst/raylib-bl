@@ -1,0 +1,44 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub struct Size { pub width: i32, pub height: i32 }
+
+/// Returns the cached width and height in drawing coordinates after any platform adjustments.
+pub fn Window.screen_size(window: Window) -> Size needs { WindowHost } {
+    Size { width: WindowHost.screen_width(), height: WindowHost.screen_height() }
+}
+
+/// Returns the cached render dimensions in pixels, using the active framebuffer if present.
+pub fn Window.render_size(window: Window) -> Size needs { WindowHost } {
+    Size { width: WindowHost.render_width(), height: WindowHost.render_height() }
+}
+
+/// Returns whether raylib's fullscreen mode flag is set.
+pub fn Window.is_fullscreen(window: Window) -> bool needs { WindowHost } {
+    WindowHost.is_fullscreen()
+}
+
+/// Returns whether raylib marks the window hidden. Minimization has a separate flag.
+pub fn Window.is_hidden(window: Window) -> bool needs { WindowHost } {
+    WindowHost.is_hidden()
+}
+
+/// Returns the cached minimization state. Frame presentation can wait while minimized.
+pub fn Window.is_minimized(window: Window) -> bool needs { WindowHost } {
+    WindowHost.is_minimized()
+}
+
+/// Returns whether raylib marks the window maximized.
+pub fn Window.is_maximized(window: Window) -> bool needs { WindowHost } {
+    WindowHost.is_maximized()
+}
+
+/// Returns whether raylib considers the window focused, using the last GLFW focus update.
+pub fn Window.is_focused(window: Window) -> bool needs { WindowHost } {
+    WindowHost.is_focused()
+}
+
+/// Reports a nonzero framebuffer resize during the last poll. Reading the flag leaves it set.
+pub fn Window.was_resized(window: Window) -> bool needs { WindowHost } {
+    WindowHost.was_resized()
+}

@@ -1,0 +1,66 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeMonitor {
+    position: Vector2 = Vector2 { x: 0.0, y: 0.0 }
+    width: i32 = 0
+    height: i32 = 0
+    mm_width: i32 = 0
+    mm_height: i32 = 0
+    refresh: i32 = 0
+    length: i32 = 0
+}
+
+pub struct Monitor {
+    pub name: str
+    pub position: Vector2
+    pub size: Size
+    pub physical_size_mm: Size
+    pub refresh_rate: i32
+}
+
+/// Counts currently connected outputs. Indices may change after the next event poll.
+pub fn Window.monitor_count(window: Window) -> i32 needs { WindowHost } {
+    WindowHost.monitor_count()
+}
+
+/// Returns the current monitor index, or None if no output can be identified.
+/// X11 uses the window center. Wayland uses the fullscreen output or the first entered
+/// output still connected; an unmapped or hidden window may not have one yet.
+pub fn Window.current_monitor(window: Window) -> Option<i32>
+    needs { WindowHost, Diagnostics } fails { Window.Error } {
+    let index = -1i32
+    check_window(WindowHost.current_monitor(mut index))?
+    if index < 0 { return .None }
+    .Some(index)
+}
+
+/// Copies a length-delimited UTF-8 name so the snapshot survives disconnect and shutdown.
+priv fn monitor_snapshot(info: NativeMonitor, bytes: [u8]) -> Monitor fails { std.Malformed } {
+    if info.length < 0 || info.length.to_u64() > bytes.len() { fail std.Malformed { at: bytes.len() } }
+    Monitor {
+        name: std.text.from_utf8_slice(bytes[0..info.length.to_u64()])?
+        position: info.position
+        size: Size { width: info.width, height: info.height }
+        physical_size_mm: Size { width: info.mm_width, height: info.mm_height }
+        refresh_rate: info.refresh
+    }
+}
+
+/// Copies an output's name, reported layout position, pixel mode, physical size and Hz.
+/// Physical dimensions or refresh may be estimated or zero. An invalid or stale index
+/// fails with InvalidMonitor. The name must be UTF-8. No native monitor pointer escapes.
+pub fn Window.monitor(window: Window, index: i32) -> Monitor
+    needs { WindowHost, Diagnostics } fails { Window.Error, std.Malformed } {
+    let info = NativeMonitor {}
+    let bytes = [0u8; 128]
+    check_window(WindowHost.monitor(index, mut info, mut bytes))?
+    monitor_snapshot(info, bytes)?
+}
+
+/// Selects a fullscreen output or centers an X11 window in the selected work area.
+/// Windowed placement is unsupported on Wayland. Leave borderless mode before switching.
+pub fn Window.set_monitor(mut window: Window, index: i32)
+    needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    check_window(WindowHost.set_monitor(index))?
+}

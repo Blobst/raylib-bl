@@ -1,0 +1,17 @@
+--- a/src/external/stb_image.h
++++ b/src/external/stb_image.h
+@@ -6957,5 +6957,5 @@
+ 
+    if (out) STBI_FREE(out);
+-   if (delays && *delays) STBI_FREE(*delays);
++   if (delays && *delays) { STBI_FREE(*delays); *delays = NULL; } // raylib-bl: caller also releases delays
+    return stbi__errpuc("outofmem", "Out of memory");
+ }
+@@ -7021,5 +7021,6 @@
+             memcpy( out + ((layers - 1) * stride), u, stride );
+             if (layers >= 2) {
+-               two_back = out - 2 * stride;
++               // raylib-bl: Disposal 3 restores the frame before the previous frame.
++               two_back = out + (layers - 2) * stride;
+             }
+ 

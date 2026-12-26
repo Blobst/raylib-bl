@@ -1,0 +1,41 @@
+--- a/src/external/rlsw.h
++++ b/src/external/rlsw.h
+@@ -2386,4 +2386,7 @@
+ #endif
+ 
++    // raylib-bl: clamping at 1 or rounding the repeat fraction to 1 selects one past the edge.
++    x = sw_clamp_int(x, 0, tex->wMinus1);
++    y = sw_clamp_int(y, 0, tex->hMinus1);
+     tex->readColor(color, tex->pixels, y*tex->width + x);
+ }
+@@ -2391,4 +2394,7 @@
+ static void sw_texture_sample_linear(float *SW_RESTRICT color, const sw_texture_t *SW_RESTRICT tex, float u, float v)
+ {
++    // raylib-bl: wrap before scaling and floor the negative half-texel at the near edge.
++    u = (tex->sWrap == SW_REPEAT)? sw_fract(u) : sw_saturate(u);
++    v = (tex->tWrap == SW_REPEAT)? sw_fract(v) : sw_saturate(v);
+     float xf = (u*tex->width) - 0.5f;
+     float yf = (v*tex->height) - 0.5f;
+@@ -2397,6 +2403,6 @@
+     float fy = sw_fract(yf);
+ 
+-    int x0 = (int)xf;
+-    int y0 = (int)yf;
++    int x0 = (int)floorf(xf);
++    int y0 = (int)floorf(yf);
+ 
+     int x1 = x0 + 1;
+@@ -5007,4 +5013,6 @@
+     if (srcPixelFormat == RLSW.boundTexture->format)
+     {
++        // raylib-bl: replacement pixels may introduce transparency in an initially opaque texture.
++        RLSW.boundTexture->alpha = SW_PIXELFORMAT_ALPHA[srcPixelFormat];
+         const int rowSize = width*dstPixelSize;
+         const int dstStride = RLSW.boundTexture->width*dstPixelSize;
+@@ -5053,4 +5061,6 @@
+     if (RLSW.boundTexture == NULL) return;
+ 
++    // raylib-bl: SetTextureWrap sends GL_CLAMP_TO_EDGE, while RLSW knows only GL_CLAMP.
++    if (value == 0x812F) value = SW_CLAMP;
+     switch (param)
+     {

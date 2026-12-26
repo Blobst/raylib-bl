@@ -1,0 +1,130 @@
+namespace raylib
+
+pub linear struct Scene3D { priv number: view u64 }
+
+/// Ends the scoped borrow and restores the parent projection, depth state and modelview.
+priv fn finish_scene(move scene: Scene3D, previous: NativeView) needs { Graphics } {
+    let Scene3D { number } = move scene
+    Graphics.end_camera(previous)
+}
+
+/// Draws with depth testing and the current target's aspect ratio. Clear the frame or target
+/// before the first scene to reset depth. The clip stays active. Invalid cameras and empty
+/// viewports fail before drawing. The previous view is restored even on callback failure.
+pub fn Frame.with_3d(frame: Frame, camera: Camera3D, draw: |Scene3D| -> () fails E)
+    needs { Graphics, CameraMath } fails { Camera3D.Error, E } {
+    let previous = NativeView {}
+    if !Graphics.begin_space(checked_camera3(camera)?, mut previous) { fail .InvalidViewport }
+    let scene = Scene3D { number: frame.number }
+    defer finish_scene(move scene, previous)
+    draw(scene)?
+}
+
+/// Draws a line segment between two world positions.
+pub fn Scene3D.draw_line(scene: Scene3D, start: Vector3, end: Vector3, color: Color) needs { Graphics } {
+    Graphics.line3(start, end, color)
+}
+
+/// Marks a position with raylib's short 0.1-unit line along positive Z.
+pub fn Scene3D.draw_point(scene: Scene3D, position: Vector3, color: Color) needs { Graphics } {
+    Graphics.point3(position, color)
+}
+
+/// Outlines an XY circle rotated about a nonzero axis by the given angle in degrees.
+pub fn Scene3D.draw_circle(scene: Scene3D, center: Vector3, radius: f32, axis: Vector3, angle: f32, color: Color)
+    needs { Graphics } {
+    Graphics.circle3(center, radius, axis, angle, color)
+}
+
+/// Fills a triangle with counterclockwise front-face winding.
+pub fn Scene3D.draw_triangle(scene: Scene3D, triangle: Triangle3D, color: Color) needs { Graphics } {
+    Graphics.triangle3(triangle.a, triangle.b, triangle.c, color)
+}
+
+/// Borrows a vertex strip. Fewer than three points draw nothing. Counts beyond i32 fail.
+pub fn Scene3D.draw_triangle_strip(scene: Scene3D, points: [Vector3], color: Color)
+    needs { Graphics } fails { std.Overflow } {
+    Graphics.strip3(points, point_count(points.len())?, color)
+}
+
+/// Draws a solid box centered at position with full width, height and depth in size.
+pub fn Scene3D.draw_cube(scene: Scene3D, position: Vector3, size: Vector3, color: Color) needs { Graphics } {
+    Graphics.cube(position, size, color)
+}
+
+/// Outlines the edges of a box specified by its center and full dimensions.
+pub fn Scene3D.draw_cube_wires(scene: Scene3D, position: Vector3, size: Vector3, color: Color) needs { Graphics } {
+    Graphics.cube_wires(position, size, color)
+}
+
+/// Draws a filled sphere with raylib's default 16 rings and 16 slices.
+pub fn Scene3D.draw_sphere(scene: Scene3D, sphere: Sphere, color: Color) needs { Graphics } {
+    Graphics.sphere(sphere.center, sphere.radius, color)
+}
+
+/// Draws a filled sphere, limiting rings to 2–512 and slices to 3–512.
+pub fn Scene3D.draw_sphere_ex(scene: Scene3D, sphere: Sphere, rings: i32, slices: i32, color: Color) needs { Graphics } {
+    Graphics.sphere_ex(sphere.center, sphere.radius, std.num.clamp(rings, 2, 512), std.num.clamp(slices, 3, 512), color)
+}
+
+/// Draws a wire sphere with the same resolution limits as draw_sphere_ex.
+pub fn Scene3D.draw_sphere_wires(scene: Scene3D, sphere: Sphere, rings: i32, slices: i32, color: Color) needs { Graphics } {
+    Graphics.sphere_wires(sphere.center, sphere.radius, std.num.clamp(rings, 2, 512), std.num.clamp(slices, 3, 512), color)
+}
+
+/// Draws a cylinder up from its base. A zero top radius makes a cone. Sides clamp to 3–512.
+pub fn Scene3D.draw_cylinder(scene: Scene3D, base: Vector3, top_radius: f32, base_radius: f32,
+                             height: f32, sides: i32, color: Color) needs { Graphics } {
+    Graphics.cylinder(base, top_radius, base_radius, height, std.num.clamp(sides, 3, 512), color)
+}
+
+/// Outlines a vertical cylinder or cone with 3–512 sides.
+pub fn Scene3D.draw_cylinder_wires(scene: Scene3D, base: Vector3, top_radius: f32, base_radius: f32,
+                                   height: f32, sides: i32, color: Color) needs { Graphics } {
+    Graphics.cylinder_wires(base, top_radius, base_radius, height, std.num.clamp(sides, 3, 512), color)
+}
+
+/// Draws a tapered cylinder between two centers. Identical endpoints draw nothing. Sides clamp to 3–512.
+pub fn Scene3D.draw_cylinder_between(scene: Scene3D, start: Vector3, end: Vector3, start_radius: f32,
+                                     end_radius: f32, sides: i32, color: Color) needs { Graphics } {
+    Graphics.cylinder_between(start, end, start_radius, end_radius, std.num.clamp(sides, 3, 512), color)
+}
+
+/// Outlines a cylinder between distinct centers with 3–512 sides.
+pub fn Scene3D.draw_cylinder_between_wires(scene: Scene3D, start: Vector3, end: Vector3, start_radius: f32,
+                                           end_radius: f32, sides: i32, color: Color) needs { Graphics } {
+    Graphics.cylinder_between_wires(start, end, start_radius, end_radius, std.num.clamp(sides, 3, 512), color)
+}
+
+/// Draws a capsule between cap centers. Coincident centers form a sphere.
+/// Rings per cap clamp to 1–512 and slices to 3–512.
+pub fn Scene3D.draw_capsule(scene: Scene3D, start: Vector3, end: Vector3, radius: f32, rings: i32,
+                            slices: i32, color: Color) needs { Graphics } {
+    Graphics.capsule(start, end, radius, std.num.clamp(rings, 1, 512), std.num.clamp(slices, 3, 512), color)
+}
+
+/// Outlines a capsule using the same cap centers and resolution limits as draw_capsule.
+pub fn Scene3D.draw_capsule_wires(scene: Scene3D, start: Vector3, end: Vector3, radius: f32, rings: i32,
+                                  slices: i32, color: Color) needs { Graphics } {
+    Graphics.capsule_wires(start, end, radius, std.num.clamp(rings, 1, 512), std.num.clamp(slices, 3, 512), color)
+}
+
+/// Draws an upward-facing rectangle with size.x along X and size.y along Z.
+pub fn Scene3D.draw_plane(scene: Scene3D, center: Vector3, size: Vector2, color: Color) needs { Graphics } {
+    Graphics.plane(center, size, color)
+}
+
+/// Draws a line from the ray origin along 10,000 times the supplied direction.
+pub fn Scene3D.draw_ray(scene: Scene3D, ray: Ray, color: Color) needs { Graphics } {
+    Graphics.draw_ray(ray, color)
+}
+
+/// Outlines an axis-aligned box using its minimum and maximum corners.
+pub fn Scene3D.draw_bounding_box(scene: Scene3D, box: BoundingBox, color: Color) needs { Graphics } {
+    Graphics.draw_bounds(box, color)
+}
+
+/// Draws a centered XZ grid with up to 16,384 divisions. Odd counts round down to even.
+pub fn Scene3D.draw_grid(scene: Scene3D, slices: i32, spacing: f32) needs { Graphics } {
+    Graphics.grid(std.num.clamp(slices, 0, 16384), spacing)
+}

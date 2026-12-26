@@ -1,0 +1,118 @@
+namespace raylib
+
+priv const VIEWPORT: Size = Size { width: 800, height: 400 }
+
+test "the look-at transform puts the eye at the origin" {
+    provide { CameraMath } {
+        let camera = Camera3D { position: Vector3 { x: 3.0, y: 7.0, z: -4.0 }, target: Vector3 { y: 1.0 } }
+        let p = camera.position.transformed(camera.matrix()?)
+        assert p.x.abs() < 0.00001 && p.y.abs() < 0.00001 && p.z.abs() < 0.00001
+    }
+}
+
+test "perspective projection uses vertical degrees and top left origin" {
+    provide { CameraMath } {
+        let camera = Camera3D { fovy: 90.0 }
+        let p = camera.world_to_screen(Vector3 { x: 5.0, y: 2.5 }, VIEWPORT)?
+        assert (p.x - 500.0).abs() < 0.001 && (p.y - 150.0).abs() < 0.001
+    }
+}
+
+test "orthographic field is world height independent of depth" {
+    provide { CameraMath } {
+        let camera = Camera3D { fovy: 8.0, projection: .Orthographic }
+        let p = camera.world_to_screen(Vector3 { x: -4.0, y: -2.0, z: -123.0 }, VIEWPORT)?
+        assert p.x == 200.0 && p.y == 300.0
+    }
+}
+
+test "the central perspective ray starts at the eye" {
+    provide { CameraMath } {
+        let ray = Camera3D {}.screen_to_world_ray(Vector2 { x: 400.0, y: 200.0 }, VIEWPORT)?
+        assert ray.position.z == 10.0 && (ray.direction.z + 1.0).abs() < 0.00001
+    }
+}
+
+test "an off-center orthographic ray originates on the near plane" {
+    provide { CameraMath } {
+        let camera = Camera3D { projection: .Orthographic, fovy: 8.0 }
+        let ray = camera.screen_to_world_ray(Vector2 { x: 100.0, y: 125.0 }, VIEWPORT)?
+        assert (ray.position.x + 6.0).abs() < 0.001 && (ray.position.y - 1.5).abs() < 0.001
+        assert (ray.position.z - 9.95).abs() < 0.001 && ray.direction.z == -1.0
+    }
+}
+
+test "a projected point lies on its oblique picking ray" {
+    provide { CameraMath } {
+        let camera = Camera3D { position: Vector3 { x: 6.0, y: 3.0, z: 8.0 } }
+        let point = Vector3 { x: 1.0, y: 0.5, z: -2.0 }
+        let ray = camera.screen_to_world_ray(camera.world_to_screen(point, VIEWPORT)?, VIEWPORT)?
+        let t = (point.z - ray.position.z) / ray.direction.z
+        assert (ray.position.x + ray.direction.x * t - point.x).abs() < 0.001
+        assert (ray.position.y + ray.direction.y * t - point.y).abs() < 0.001
+    }
+}
+
+test "projection at the eye fails instead of dividing by zero" {
+    provide { CameraMath } {
+        let camera = Camera3D {}
+        let result = try camera.world_to_screen(camera.position, VIEWPORT)
+        assert result is .Err(.InvalidProjection)
+    }
+}
+
+test "zero viewport height cannot produce a ray" {
+    provide { CameraMath } {
+        let result = try Camera3D {}.screen_to_world_ray(Vector2 { x: 0.0, y: 0.0 }, Size { width: 2, height: 0 })
+        assert result is .Err(.InvalidViewport)
+    }
+}
+
+test "camera position cannot coincide with target" {
+    provide { CameraMath } {
+        let result = try Camera3D { position: Vector3 {} }.matrix()
+        assert result is .Err(.InvalidBasis)
+    }
+}
+
+test "up cannot be parallel to view direction" {
+    provide { CameraMath } {
+        let result = try Camera3D { up: Vector3 { z: -2.0 } }.matrix()
+        assert result is .Err(.InvalidBasis)
+    }
+}
+
+test "a half turn cannot be a perspective field of view" {
+    provide { CameraMath } {
+        let result = try Camera3D { fovy: 180.0 }.matrix()
+        assert result is .Err(.InvalidField)
+    }
+}
+
+test "orthographic spans are not angles" {
+    provide { CameraMath } {
+        let camera = Camera3D { fovy: 400.0, projection: .Orthographic }
+        assert (camera.world_to_screen(Vector3 { x: 30.0 }, VIEWPORT)?.x - 430.0).abs() < 0.0001
+    }
+}
+
+test "explicit camera movement uses forward right up order" {
+    provide { CameraMath } {
+        let camera = Camera3D {}.moved(Vector3 { x: 2.0, y: -3.0, z: 4.0 }, Vector3 {}, 0.0)?
+        assert camera.position.x == -3.0 && camera.position.y == 4.0 && camera.position.z == 8.0
+    }
+}
+
+test "a positive target distance delta moves away from the target" {
+    provide { CameraMath } {
+        let camera = Camera3D {}.moved(Vector3 {}, Vector3 {}, 3.0)?
+        assert camera.position.z == 13.0 && camera.target.z == 0.0
+    }
+}
+
+test "nonfinite camera rotation fails before movement" {
+    provide { CameraMath } {
+        let result = try Camera3D {}.moved(Vector3 {}, Vector3 { y: std.f32.NAN }, 0.0)
+        assert result is .Err(.NonFinite)
+    }
+}

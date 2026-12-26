@@ -1,0 +1,202 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeAnimations {
+    group: u64 = 0, joints: u64 = 0, clips: u64 = 0, bones: u64 = 0, count: u64 = 0
+}
+
+@repr(C) @derive(Copy)
+priv struct NativeSkin { group: u64 = 0, skin: u64 = 0 }
+
+@repr(C) @derive(Copy)
+priv struct SkinBinding { placement: u64, mesh: u64 }
+
+@repr(C) @derive(Copy)
+priv struct NativePose {
+    first: u64 = 0, second: u64 = 0, a: f32 = 0.0, b: f32 = 0.0, amount: f32 = 0.0, rest: i32 = 0
+}
+
+pub linear struct ModelAnimations { priv raw: NativeAnimations }
+
+pub struct AnimationClip { pub name: str, pub seconds: f32 }
+
+pub struct ModelBone {
+    pub name: str
+    pub parent: Option<u64>
+    pub transform: Matrix
+    pub inverse_bind: Matrix
+}
+
+@derive(Copy)
+pub struct AnimationSample { pub clip: u64, pub seconds: f32 }
+
+@derive(Copy)
+pub enum ModelPose {
+    Rest
+    Clip(AnimationSample)
+    Blend { first: AnimationSample, second: AnimationSample, amount: f32 }
+}
+
+@derive(Copy, Eq)
+pub enum ModelPose.Error { NoSkeleton, Incompatible, OutOfBounds, InvalidTime, InvalidBlend, InvalidTransform, Device }
+
+/// Copies a skeleton and its key tracks before releasing the glTF document.
+priv fn gltf_animations(doc: NativeGltf) -> ModelAnimations needs { Meshes } fails { Model.Error } {
+    let raw = NativeAnimations {}
+    check_gltf(Meshes.gltf_animations(doc, mut raw))?
+    ModelAnimations { raw }
+}
+
+/// Imports clips without constructing meshes, materials or textures.
+priv fn load_animations(path: str, bytes: [u8]) -> ModelAnimations needs { Meshes, std.sys.Fs }
+    fails { Model.Error, std.sys.IoError, std.Malformed } {
+    let doc = open_gltf(path, bytes)?
+    defer Meshes.gltf_close(doc)
+    let animations = gltf_animations(doc)?
+    errdefer ModelAnimations.close(move animations)
+    if animations.clip_count() == 0 { fail .InvalidData }
+    move animations
+}
+
+/// Reads a trusted glTF 2.0 or GLB clip library and local buffer companions by content.
+/// Each must be a regular file of at most 256 MiB or the read fails with `std.sys.IoError`.
+/// Requires one skin and at least one joint animation. Close the result after its last use.
+pub fn ModelAnimations.load(path: str) -> ModelAnimations needs { Meshes, std.sys.Fs }
+    fails { Model.Error, std.sys.IoError, std.Malformed } {
+    let bytes = read_asset(path)?
+    load_animations(path, bytes)?
+}
+
+/// Copies a trusted self-contained glTF or GLB clip library without file or device access.
+/// The input may be discarded immediately. Close the result after its last use.
+pub fn ModelAnimations.decode_gltf(bytes: [u8]) -> ModelAnimations needs { Meshes } fails { Model.Error } {
+    provide { std.sys.MemFs } {
+        try { load_animations("", bytes)? } catch {
+            std.sys.IoError { .. } => fail Model.Error.MissingAsset,
+            std.Malformed { .. } => fail Model.Error.InvalidData,
+            _ => ?,
+        }
+    }
+}
+
+/// Releases an independently loaded skeleton and its key tracks. Applied poses stay valid.
+pub fn ModelAnimations.close(move animations: ModelAnimations) needs { Meshes } {
+    let ModelAnimations { raw } = move animations
+    Meshes.animations_close(raw)
+}
+
+/// Borrows the clips imported with the model. Static models have no clips.
+pub fn Model.animations(model: Model) -> view ModelAnimations { model.clips }
+
+/// Counts the clips in source order.
+pub fn ModelAnimations.clip_count(animations: ModelAnimations) -> u64 { animations.raw.count }
+
+/// Copies a possibly empty joint or clip name and checks its UTF-8 encoding.
+priv fn animation_name(raw: NativeAnimations, index: u64, bone: bool) -> str needs { Meshes } fails { std.Malformed } {
+    let bytes = [0u8; 1024]
+    let length = Meshes.animation_name(raw, index, bone, mut bytes)
+    std.text.from_utf8_slice(bytes[0..length])?
+}
+
+/// Returns an owned name and the last key time in seconds, or None for an invalid index.
+/// Unnamed clips have an empty name. Invalid UTF-8 fails with `std.Malformed`.
+pub fn ModelAnimations.clip(animations: ModelAnimations, index: u64) -> Option<AnimationClip>
+    needs { Meshes } fails { std.Malformed } {
+    if index >= animations.clip_count() { return .None }
+    let name = animation_name(animations.raw, index, false)?
+    .Some(AnimationClip { name: move name, seconds: Meshes.animation_duration(animations.raw, index) })
+}
+
+/// Tests whether this library and the model share the same skeleton. Static models never match.
+/// Joint order, names, parents, rest transforms, intervening node transforms and inverse bind
+/// matrices must match exactly. Clip names, key tracks and the current pose are not compared.
+pub fn ModelAnimations.is_compatible(animations: ModelAnimations, model: Model) -> bool needs { Meshes } {
+    Meshes.animations_match(animations.raw, model.clips.raw)
+}
+
+/// Counts skin joints in glTF order, including joints without animation channels.
+pub fn Model.bone_count(model: Model) -> u64 { model.clips.raw.bones }
+
+/// Copies a joint's current model-space matrix, inverse bind matrix, name and nearest
+/// parent joint. Roots have no parent. Returns None out of range; names must be UTF-8.
+pub fn Model.bone(model: Model, index: u64) -> Option<ModelBone> needs { Meshes } fails { std.Malformed } {
+    if index >= model.bone_count() { return .None }
+    let name = animation_name(model.clips.raw, index, true)?
+    let transform = Matrix.identity()
+    let inverse = Matrix.identity()
+    let p = Meshes.skin_bone(model.skin, model.clips.raw, index, mut transform, mut inverse)
+    let parent: Option<u64> = .None
+    if p >= 0 { parent = .Some(p.to_u64()) }
+    .Some(ModelBone { name: move name, parent, transform, inverse_bind: inverse })
+}
+
+/// Validates the clip slot and time before indexing native tracks.
+priv fn check_sample(sample: AnimationSample, count: u64) fails { ModelPose.Error } {
+    if sample.clip >= count { fail .OutOfBounds }
+    if !sample.seconds.is_finite() || sample.seconds < 0.0 { fail .InvalidTime }
+}
+
+/// Checks both samples even at the endpoints of a blend.
+priv fn pose_request(pose: ModelPose, count: u64) -> NativePose fails { ModelPose.Error } {
+    match pose {
+        .Rest => NativePose { rest: 1 },
+        .Clip(sample) => {
+            check_sample(sample, count)?
+            NativePose { first: sample.clip, a: sample.seconds }
+        },
+        .Blend { first, second, amount } => {
+            check_sample(first, count)?
+            check_sample(second, count)?
+            if !amount.is_finite() || amount < 0.0 || amount > 1.0 { fail .InvalidBlend }
+            NativePose { first: first.clip, second: second.clip, a: first.seconds, b: second.seconds, amount }
+        },
+    }
+}
+
+/// Checks the target skeleton before the optional external library and sample parameters.
+/// Samples from rest into reusable staging arrays. No mesh changes until commit.
+priv fn stage_pose(mut model: Model, library: Option<view ModelAnimations>, pose: ModelPose)
+    needs { Meshes } fails { ModelPose.Error } {
+    if model.skin.skin == 0 { fail .NoSkeleton }
+    let clips = model.clips.raw
+    if library is .Some(animations) {
+        if !animations.is_compatible(model) { fail .Incompatible }
+        clips = animations.raw
+    }
+    let request = pose_request(pose, clips.count)?
+    if !Meshes.pose_stage(mut model.skin, clips, request) { fail .InvalidTransform }
+}
+
+/// Poses all skinned geometry from embedded clips or restores the rest pose. Times are
+/// finite, nonnegative seconds, held at each track's endpoints. Blends interpolate local
+/// transforms with an amount in [0, 1]. Static models fail with `NoSkeleton`.
+/// Invalid input or geometry keeps the previous pose.
+pub fn Model.set_pose(mut model: Model, pose: ModelPose) needs { Meshes } fails { ModelPose.Error } {
+    stage_pose(mut model, .None, pose)?
+    Meshes.pose_commit(mut model.skin)
+}
+
+/// Samples the supplied library without retaining it. A static model fails with `NoSkeleton`.
+/// A skeleton mismatch fails with `Incompatible` before sampling, even for `Rest`.
+/// As with `Model.set_pose`, failure leaves the previous pose intact.
+pub fn Model.set_pose_from(mut model: Model, animations: ModelAnimations, pose: ModelPose)
+    needs { Meshes } fails { ModelPose.Error } {
+    stage_pose(mut model, .Some(animations), pose)?
+    Meshes.pose_commit(mut model.skin)
+}
+
+/// Samples like `Model.set_pose` and synchronizes device buffers and the CPU mirror.
+/// On a device error the CPU pose is unchanged. Reupload the model if the device lost data.
+pub fn GpuModel.set_pose(mut uploaded: GpuModel, pose: ModelPose)
+    needs { Meshes, Graphics, Diagnostics } fails { ModelPose.Error } {
+    stage_pose(mut uploaded.source, .None, pose)?
+    if !Graphics.pose_upload(mut uploaded.source.skin) { fail .Device }
+}
+
+/// Borrows an external library for this call, with the same checks as `Model.set_pose_from`.
+/// On a device error the CPU pose stays unchanged, as in `GpuModel.set_pose`.
+pub fn GpuModel.set_pose_from(mut uploaded: GpuModel, animations: ModelAnimations, pose: ModelPose)
+    needs { Meshes, Graphics, Diagnostics } fails { ModelPose.Error } {
+    stage_pose(mut uploaded.source, .Some(animations), pose)?
+    if !Graphics.pose_upload(mut uploaded.source.skin) { fail .Device }
+}

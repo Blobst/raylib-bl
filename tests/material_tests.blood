@@ -1,0 +1,52 @@
+namespace raylib
+
+test "empty material leaves the shader and textures to the renderer" {
+    let raw = material_descriptor(Material {})?
+    assert raw.shader.id == 0 && raw.tint == WHITE
+    for map in raw.maps { assert map.id == 0 }
+}
+
+test "material keeps tint alpha" {
+    let raw = material_descriptor(Material { tint: Color { r: 16, g: 29, b: 150, a: 97 } })?
+    assert raw.tint.a == 97
+}
+
+test "material maps follow the pinned renderer order" {
+    let device = TextureDevice { anchor: 0 }
+    let texture = Texture { raw: NativeTexture { id: 45 }, device, inverted: false }
+    let cube = Cubemap { raw: NativeTexture { id: 26 }, device }
+    let shader = Shader { raw: NativeShader { id: 88 }, device }
+    let material = Material {
+        shader: .Some(shader), diffuse: .Some(texture), normal: .Some(texture), occlusion: .Some(texture)
+        height: .Some(texture), irradiance: .Some(cube), brdf: .Some(texture)
+    }
+    let result = try material_descriptor(material)
+    let Shader { .. } = move shader
+    let Cubemap { .. } = move cube
+    let Texture { .. } = move texture
+    let TextureDevice { .. } = move device
+    let .Ok(raw) = result else { assert false; return }
+    assert raw.shader.id == 88
+    let expected = [45u32, 0, 45, 0, 45, 0, 45, 0, 26, 0, 45]
+    for i in 0..expected.len() { assert raw.maps[i].id == expected[i] }
+}
+
+test "render attachments cannot be assigned to auxiliary material maps" {
+    let device = TextureDevice { anchor: 0 }
+    let texture = Texture { raw: NativeTexture { id: 7 }, device, inverted: true }
+    let result = try material_descriptor(Material { emission: .Some(texture) })
+    assert result is .Err(.RenderAttachment)
+    let Texture { .. } = move texture
+    let TextureDevice { .. } = move device
+}
+
+test "missing material samplers are distinct from occupied texture units" {
+    let absent = try check_material(14)
+    let busy = try check_material(15)
+    assert absent is .Err(.UnsupportedMap) && busy is .Err(.SamplerConflict)
+}
+
+test "a bad instance matrix is not reported as a shader failure" {
+    let error = try check_material(17)
+    assert error is .Err(.InvalidTransform)
+}

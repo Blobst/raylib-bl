@@ -1,0 +1,22 @@
+--- a/src/rtextures.c
++++ b/src/rtextures.c
+@@ -4328,4 +4328,11 @@
+         //    [-] Support 16bit and 32bit (float) channels drawing
+ 
++        // raylib-bl: Do not form out-of-bounds pointers or pass negative widths to memcpy.
++        if ((srcRec.width <= 0) || (srcRec.height <= 0))
++        {
++            if (useSrcMod) UnloadImage(srcMod);
++            return;
++        }
++
+         Color colSrc = { 0 };
+         Color colDst = { 0 };
+@@ -4334,5 +4341,6 @@
+ 
+         // Fast path: Avoid blend if source has no alpha to blend
+-        if ((tint.a == 255) &&
++        // raylib-bl: The memcpy fast path is only correct for a white tint.
++        if ((tint.a == 255) && (tint.r == 255) && (tint.g == 255) && (tint.b == 255) &&
+             ((srcPtr->format == PIXELFORMAT_UNCOMPRESSED_GRAYSCALE) ||
+             (srcPtr->format == PIXELFORMAT_UNCOMPRESSED_R5G6B5) ||

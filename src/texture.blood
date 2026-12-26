@@ -1,0 +1,197 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeTexture {
+    id: u32 = 0
+    width: i32 = 0
+    height: i32 = 0
+    mipmaps: i32 = 0
+    format: i32 = 0
+}
+
+pub linear struct TextureDevice { priv anchor: u64 }
+pub linear struct Texture { priv raw: NativeTexture, priv device: view TextureDevice, priv inverted: bool }
+pub linear struct Cubemap { priv raw: NativeTexture, priv device: view TextureDevice }
+
+@derive(Copy, Eq)
+pub enum Texture.Error {
+    InvalidSize, TooLarge, UnsupportedFormat, Unsupported, Allocation, Device, IncompleteTarget
+    OutOfBounds, BufferTooSmall, FormatMismatch, MissingMipmaps, InvalidPatch, Unknown(i32)
+}
+
+@derive(Copy, Eq)
+pub enum Texture.Filter { Point, Bilinear, Trilinear, Anisotropic4x, Anisotropic8x, Anisotropic16x }
+
+@derive(Copy, Eq)
+pub enum Texture.Wrap { Repeat, Clamp, MirrorRepeat, MirrorClamp }
+
+@derive(Copy, Eq)
+pub enum Cubemap.Layout { Vertical, Horizontal, Cross3x4, Cross4x3 }
+
+/// Separates unsupported backend operations from allocation, device and framebuffer failures.
+priv fn check_texture(status: i32) fails { Texture.Error } {
+    match status {
+        0 => (),
+        1 => fail .Unsupported,
+        2 => fail .Allocation,
+        3 => fail .Device,
+        4 => fail .IncompleteTarget,
+        n => fail .Unknown(n),
+    }
+}
+
+/// Uploads an image without consuming it. The texture borrows the device across frames.
+/// The memory renderer rejects mipmapped images. Register `defer raylib.Texture.close(move texture)`.
+/// Use `take_image` instead to release the CPU storage immediately.
+pub fn TextureDevice.upload(device: TextureDevice, image: Image) -> Texture from { device }
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    let raw = NativeTexture {}
+    check_texture(Graphics.upload(image.raw, 0, mut raw))?
+    Texture { raw, device, inverted: false }
+}
+
+/// Uploads the image, releasing its CPU storage on success or failure.
+/// Has the same renderer requirements as `upload` and borrows only the device.
+pub fn TextureDevice.take_image(device: TextureDevice, move image: Image) -> Texture from { device }
+    needs { Images, Graphics, Diagnostics } fails { Texture.Error } {
+    defer Image.close(move image)
+    let raw = NativeTexture {}
+    check_texture(Graphics.upload(image.raw, 0, mut raw))?
+    Texture { raw, device, inverted: false }
+}
+
+/// Decodes a trusted image through Blood's filesystem and uploads it to this device.
+/// Reports `Image.load` errors separately from renderer failures. No CPU image is retained.
+pub fn TextureDevice.load(device: TextureDevice, path: str) -> Texture from { device }
+    needs { std.sys.Fs, Images, Graphics, Diagnostics } fails { std.sys.IoError, Image.Error, Texture.Error } {
+    let image = Image.load(path)?
+    device.take_image(move image)?
+}
+
+/// Flushes draws that might sample this texture, then releases its native storage.
+pub fn Texture.close(move texture: Texture) needs { Graphics, Diagnostics } {
+    let Texture { raw, device, inverted } = move texture
+    Graphics.close_texture(raw)
+}
+
+/// Returns the base level dimensions in texels.
+pub fn Texture.size(texture: Texture) -> Size {
+    Size { width: texture.raw.width, height: texture.raw.height }
+}
+
+/// Returns the integer pixel layout used by uploads and readback.
+pub fn Texture.format(texture: Texture) -> PixelFormat { integer_format(texture.raw.format) }
+
+/// Returns the total number of levels, including the base image.
+pub fn Texture.mipmaps(texture: Texture) -> i32 { texture.raw.mipmaps }
+
+/// Flushes pending drawing and copies the base level to an independent CPU image.
+/// Preserves the stored alpha and pixel format. Render textures are returned top row first.
+/// This can stall the GPU or fail to allocate. Close the result with `Image.close`.
+pub fn Texture.to_image(texture: Texture) -> Image
+    needs { Graphics, Images, Diagnostics } fails { Texture.Error } {
+    let raw = NativeImage {}
+    check_texture(Graphics.download(texture.raw, texture.inverted, mut raw))?
+    Image { raw }
+}
+
+/// Checks a nonempty texel rectangle without adding potentially overflowing endpoints.
+priv fn texture_region(size: Size, area: ClipRect) fails { Texture.Error } {
+    if area.width <= 0 || area.height <= 0 { fail .InvalidSize }
+    if area.x < 0 || area.y < 0 || area.x > size.width - area.width || area.y > size.height - area.height {
+        fail .OutOfBounds
+    }
+}
+
+/// Replaces the base level with a same-size, same-format image and regenerates existing mipmaps.
+/// The source remains yours. Renderer failures after submission do not roll back an upload.
+pub fn Texture.update(mut texture: Texture, image: Image) needs { Graphics, Diagnostics } fails { Texture.Error } {
+    if texture.size() != image.size() { fail .InvalidSize }
+    texture.update_region(0, 0, image)?
+}
+
+/// Copies the source base level to (x,y). The whole image must fit and match the texture format.
+/// Earlier draws use the old pixels. Existing mipmaps are regenerated after the upload.
+pub fn Texture.update_region(mut texture: Texture, x: i32, y: i32, image: Image)
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    if texture.raw.format != image.raw.format { fail .FormatMismatch }
+    texture_region(texture.size(), ClipRect { x, y, width: image.raw.width, height: image.raw.height })?
+    check_texture(Graphics.update_texture(mut texture.raw, x, y, image.raw))?
+}
+
+/// Checks RGBA uploads before the native operation receives just a pointer, without a length.
+priv fn pixel_upload(format: PixelFormat, size: Size, area: ClipRect, count: u64) fails { Texture.Error } {
+    if format != .Rgba8 { fail .FormatMismatch }
+    texture_region(size, area)?
+    if count < area.width.to_u64() * area.height.to_u64() { fail .BufferTooSmall }
+}
+
+/// Uploads tightly packed, top-down RGBA8 pixels to a nonempty rectangle without a CPU image.
+/// Rejects other formats, out-of-bounds rectangles and short slices before drawing or writing.
+/// Excess colors are ignored. Existing mipmaps are regenerated after the upload.
+pub fn Texture.update_pixels(mut texture: Texture, area: ClipRect, pixels: [Color])
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    pixel_upload(texture.format(), texture.size(), area, pixels.len())?
+    check_texture(Graphics.update_pixels(mut texture.raw, area.x, area.y, area.width, area.height, pixels))?
+}
+
+/// Generates or replaces the mip chain. The memory renderer reports `Unsupported`.
+/// Select a mipmap-aware filter after generation; a 1x1 image still has only one level.
+pub fn Texture.generate_mipmaps(mut texture: Texture) needs { Graphics, Diagnostics } fails { Texture.Error } {
+    check_texture(Graphics.texture_mipmaps(mut texture.raw))?
+}
+
+/// Converts the public sampler choice to the pinned raylib constant.
+priv fn filter_code(filter: Texture.Filter) -> i32 {
+    match filter {
+        .Point => 0, .Bilinear => 1, .Trilinear => 2,
+        .Anisotropic4x => 3, .Anisotropic8x => 4, .Anisotropic16x => 5,
+    }
+}
+
+/// Selects point, bilinear or trilinear sampling, or sets the anisotropy level.
+/// Trilinear requires mipmaps; anisotropy requires device support and leaves the base filter unchanged.
+/// The software backend supports point and bilinear. Already submitted draws keep the previous settings.
+pub fn Texture.set_filter(mut texture: Texture, filter: Texture.Filter)
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    if filter == .Trilinear && texture.raw.mipmaps == 1 { fail .MissingMipmaps }
+    check_texture(Graphics.configure_texture(mut texture.raw, true, filter_code(filter)))?
+}
+
+/// Sets both texture axes. Mirrored modes require desktop support.
+/// Draws queued before the change use the previous wrapping mode.
+pub fn Texture.set_wrap(mut texture: Texture, wrap: Texture.Wrap)
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    let code: i32 = match wrap { .Repeat => 0, .Clamp => 1, .MirrorRepeat => 2, .MirrorClamp => 3 }
+    check_texture(Graphics.configure_texture(mut texture.raw, false, code))?
+}
+
+/// Checks exact face aspect ratios before raylib applies integer division to cubemap layouts.
+priv fn cube_layout(size: Size, layout: Cubemap.Layout) -> i32 fails { Texture.Error } {
+    let columns: i32 = match layout { .Vertical => 1, .Horizontal => 6, .Cross3x4 => 3, .Cross4x3 => 4 }
+    let rows: i32 = match layout { .Vertical => 6, .Horizontal => 1, .Cross3x4 => 4, .Cross4x3 => 3 }
+    if size.width <= 0 || size.height <= 0 || size.width % columns != 0 || size.height % rows != 0 ||
+       size.width / columns != size.height / rows { fail .InvalidSize }
+    match layout { .Vertical => 1, .Horizontal => 2, .Cross3x4 => 3, .Cross4x3 => 4 }
+}
+
+/// Uploads six equal square faces as a desktop cubemap. Strip order is +X, -X, +Y, -Y, +Z, -Z.
+/// Cross layouts follow raylib. Mipmapped atlases and the memory renderer are unsupported.
+/// Cubemaps are not 2D sprites. Release them with `Cubemap.close` before closing the device owner.
+pub fn TextureDevice.cubemap(device: TextureDevice, image: Image, layout: Cubemap.Layout) -> Cubemap from { device }
+    needs { Graphics, Diagnostics } fails { Texture.Error } {
+    let code = cube_layout(image.size(), layout)?
+    if image.mipmaps() != 1 { fail .Unsupported }
+    let raw = NativeTexture {}
+    check_texture(Graphics.upload(image.raw, code, mut raw))?
+    Cubemap { raw, device }
+}
+
+/// Returns the side length of one face in texels.
+pub fn Cubemap.face_size(cube: Cubemap) -> i32 { cube.raw.width }
+
+/// Releases all six faces as a single resource.
+pub fn Cubemap.close(move cube: Cubemap) needs { Graphics, Diagnostics } {
+    let Cubemap { raw, device } = move cube
+    Graphics.close_texture(raw)
+}

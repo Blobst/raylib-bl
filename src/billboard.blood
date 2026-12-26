@@ -1,0 +1,44 @@
+namespace raylib
+
+/// Converts signed sprite dimensions to the starting UV corner used by DrawBillboardPro.
+priv fn billboard_source(source: Rectangle, height: i32, inverted: bool) -> Rectangle {
+    let rect = sprite_source(source, height, inverted)
+    if rect.width < 0.0 { rect.x = rect.x - rect.width }
+    if rect.height < 0.0 { rect.y = rect.y - rect.height }
+    rect
+}
+
+/// Requires positive world dimensions. Mirroring belongs to the source rectangle, not the size.
+priv fn billboard_size(size: Vector2) -> bool {
+    size.x > 0.0 && size.y > 0.0 && size.x.is_finite() && size.y.is_finite()
+}
+
+/// Draws a centered Y-up sprite with the texture's aspect ratio. Height is in world units.
+/// The scene supplies the camera. A nonpositive or non-finite height draws nothing.
+pub fn Scene3D.draw_billboard(scene: Scene3D, texture: Texture, position: Vector3, height: f32, tint: Color)
+    needs { Graphics } {
+    if height <= 0.0 || !height.is_finite() { return }
+    if texture.inverted {
+        let source = texture.bounds()
+        let size = Vector2 { x: height * (source.width / source.height), y: height }
+        scene.draw_billboard_region(texture, source, position, size, tint)
+    } else { Graphics.billboard(texture.raw, position, height, tint) }
+}
+
+/// Draws a centered Y-up region facing the scene camera. Negative source dimensions mirror
+/// the corresponding axis within the region. A nonpositive or non-finite world size draws nothing.
+pub fn Scene3D.draw_billboard_region(scene: Scene3D, texture: Texture, source: Rectangle, position: Vector3,
+                                    size: Vector2, tint: Color) needs { Graphics } {
+    if !billboard_size(size) { return }
+    Graphics.billboard_region(texture.raw, billboard_source(source, texture.raw.height, texture.inverted), position, size, tint)
+}
+
+/// Anchors a camera-facing region at `position` with the supplied unit up vector. Measure
+/// `origin` from the bottom left in world units. Rotation is counterclockwise in degrees.
+/// Use negative source dimensions to mirror. Invalid sizes and non-finite angles draw nothing.
+pub fn Scene3D.draw_billboard_pro(scene: Scene3D, texture: Texture, source: Rectangle, position: Vector3,
+                                 up: Vector3, size: Vector2, origin: Vector2, rotation: f32, tint: Color) needs { Graphics } {
+    if !billboard_size(size) || !rotation.is_finite() { return }
+    Graphics.billboard_pro(texture.raw, billboard_source(source, texture.raw.height, texture.inverted),
+                           position, up, size, origin, rotation, tint)
+}

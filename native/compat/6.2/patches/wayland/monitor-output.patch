@@ -1,0 +1,16 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -819,5 +819,13 @@
+ // Get current monitor where window is placed
+ int GetCurrentMonitor(void)
+ {
++    // raylib-bl: Use an entered Wayland output once mapped. Initialization needs a fallback.
++    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND)
++    {
++        extern int rlb_wayland_output(GLFWwindow *handle);
++        int output = rlb_wayland_output(platform.handle);
++        return (output < 0)? 0 : output;
++    }
++
+     int index = 0;
+     int monitorCount = 0;

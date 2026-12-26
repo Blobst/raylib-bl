@@ -1,0 +1,44 @@
+namespace raylib
+
+@derive(Copy)
+pub struct TouchPoint { pub id: i32, pub position: Vector2 }
+
+/// Returns the number of active contacts. GLFW emulates one contact while any
+/// mouse button is held, not one per button. It does not supply native multitouch.
+pub fn Window.touch_point_count(window: Window) -> i32 needs { Input } {
+    Input.touch_count()
+}
+
+/// Checks both bounds before passing an index to raylib, which only checks the upper bound.
+priv fn active_touch(index: i32, count: i32) -> bool {
+    index >= 0 && index < count
+}
+
+/// Returns the contact ID and raw position, or None for an inactive or invalid index.
+/// The desktop mouse contact is ID zero. Mouse offsets and scales do not apply.
+pub fn Window.touch_point(window: Window, index: i32) -> Option<TouchPoint> needs { Input } {
+    if !active_touch(index, Input.touch_count()) { return .None }
+    .Some(TouchPoint { id: Input.touch_id(index), position: Input.touch_position(index) })
+}
+
+/// Returns the cached raw cursor position, even when no mouse button is held.
+/// Use `touch_point(0)` when only an active contact should produce a position.
+pub fn Window.touch_position(window: Window) -> Vector2 needs { Input } {
+    Input.touch_position(0)
+}
+
+/// Truncates the raw first position's X toward zero, even without an active contact.
+/// Non-finite or out-of-range coordinates fail with `std.Overflow`.
+pub fn Window.touch_x(window: Window) -> i32 needs { Input } fails { std.Overflow } {
+    let x = 0i32
+    if !Input.touch_x(mut x) { fail std.Overflow {} }
+    x
+}
+
+/// Truncates the raw first position's Y toward zero, even without an active contact.
+/// Non-finite or out-of-range coordinates fail with `std.Overflow`.
+pub fn Window.touch_y(window: Window) -> i32 needs { Input } fails { std.Overflow } {
+    let y = 0i32
+    if !Input.touch_y(mut y) { fail std.Overflow {} }
+    y
+}

@@ -1,0 +1,79 @@
+--- a/src/external/glfw/src/wl_platform.h
++++ b/src/external/glfw/src/wl_platform.h
+@@ -354,7 +354,7 @@
+ typedef struct _GLFWofferWayland
+ {
+     struct wl_data_offer*       offer;
+-    GLFWbool                    text_plain_utf8;
++    GLFWbool                    text_plain_utf8, image_png;
+     GLFWbool                    text_uri_list;
+ } _GLFWofferWayland;
+ 
+@@ -464,6 +464,7 @@
+     unsigned int                offerCount;
+ 
+     struct wl_data_offer*       selectionOffer;
++    GLFWbool                    selectionText, selectionPng;
+     struct wl_data_source*      selectionSource;
+ 
+     struct wl_data_offer*       dragOffer;
+--- a/src/external/glfw/src/wl_window.c
++++ b/src/external/glfw/src/wl_window.c
+@@ -2133,6 +2133,8 @@
+         {
+             if (strcmp(mimeType, "text/plain;charset=utf-8") == 0)
+                 _glfw.wl.offers[i].text_plain_utf8 = GLFW_TRUE;
++            else if (strcmp(mimeType, "image/png") == 0)
++                _glfw.wl.offers[i].image_png = GLFW_TRUE;
+             else if (strcmp(mimeType, "text/uri-list") == 0)
+                 _glfw.wl.offers[i].text_uri_list = GLFW_TRUE;
+ 
+@@ -2276,7 +2278,10 @@
+     {
+         if (_glfw.wl.offers[i].offer == offer)
+         {
+-            if (_glfw.wl.offers[i].text_plain_utf8)
++            // raylib-bl: Keep PNG-only offers too, without advertising them as strings.
++            _glfw.wl.selectionText = _glfw.wl.offers[i].text_plain_utf8;
++            _glfw.wl.selectionPng = _glfw.wl.offers[i].image_png;
++            if (_glfw.wl.selectionText || _glfw.wl.selectionPng)
+                 _glfw.wl.selectionOffer = offer;
+             else
+                 wl_data_offer_destroy(offer);
+@@ -3407,23 +3412,10 @@
+     char* string = _glfw.wl.clipboardString;
+     size_t length = strlen(string);
+ 
+-    while (length > 0)
+-    {
+-        const ssize_t result = write(fd, string, length);
+-        if (result == -1)
+-        {
+-            if (errno == EINTR)
+-                continue;
+-
+-            _glfwInputError(GLFW_PLATFORM_ERROR,
+-                            "Wayland: Error while writing the clipboard: %s",
+-                            strerror(errno));
+-            break;
+-        }
+-
+-        length -= result;
+-        string += result;
+-    }
++    // raylib-bl: A stalled reader or closed clipboard pipe must not freeze or kill the event loop.
++    extern int rlb_send_selection(int fd, const char *text, size_t length);
++    if (!rlb_send_selection(fd, string, length))
++        _glfwInputError(GLFW_PLATFORM_ERROR, "Wayland: Cannot transfer clipboard data");
+ 
+     close(fd);
+ }
+@@ -3483,7 +3475,7 @@
+ 
+ const char* _glfwGetClipboardStringWayland(void)
+ {
+-    if (!_glfw.wl.selectionOffer)
++    if (!_glfw.wl.selectionOffer || !_glfw.wl.selectionText)
+     {
+         _glfwInputError(GLFW_FORMAT_UNAVAILABLE,
+                         "Wayland: No clipboard data available");

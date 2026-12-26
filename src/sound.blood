@@ -1,0 +1,113 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeSound { stream: NativeStream = NativeStream {}, frames: u32 = 0 }
+
+pub linear struct Sound { priv raw: NativeSound, priv device: view AudioDevice }
+pub linear struct SoundAlias { priv voice: Sound, priv source: view Sound }
+
+/// Converts a CPU wave to independent stereo float samples at the device rate.
+/// May fail to allocate or exceed the sample limit. Register `defer raylib.Sound.close(move sound)`.
+pub fn AudioDevice.sound(device: AudioDevice, wave: Wave) -> Sound from { device }
+    needs { Playback } fails { AudioError } {
+    let raw = NativeSound {}
+    check_audio(Playback.sound(wave.raw, mut raw))?
+    Sound { raw, device }
+}
+
+/// Converts and consumes a CPU wave, releasing it on both success and failure.
+pub fn AudioDevice.take_wave(device: AudioDevice, move wave: Wave) -> Sound from { device }
+    needs { Audio } fails { AudioError } {
+    defer Wave.close(move wave)
+    device.sound(wave)?
+}
+
+/// Decodes a trusted file through `Wave.load` and releases the CPU samples even on failure.
+pub fn AudioDevice.load_sound(device: AudioDevice, path: str) -> Sound from { device }
+    needs { Audio, std.sys.Fs } fails { AudioError, std.sys.IoError } {
+    let wave = Wave.load(path)?
+    device.take_wave(move wave)?
+}
+
+/// Unlinks the voice from the mixer and frees its owned samples.
+pub fn Sound.close(move sound: Sound) needs { Playback } {
+    let Sound { raw, device } = move sound
+    Playback.sound_close(raw)
+}
+
+/// Returns the converted frame count. Each mixer frame holds two floats.
+pub fn Sound.frame_count(sound: Sound) -> u32 { sound.raw.frames }
+
+/// Stops the sound and replaces all samples with exactly `frame_count() * 2` interleaved floats.
+/// Rejects values outside -1 to 1 without interrupting the voice. Close aliases before updating.
+pub fn Sound.update(mut sound: Sound, samples: [f32]) needs { Playback } fails { AudioError } {
+    check_audio(Playback.sound_update(mut sound.raw, samples))?
+}
+
+/// Creates an independent playback cursor with shared, immutable sample data.
+/// The source must remain live. Close each successful alias with `SoundAlias.close`.
+pub fn Sound.alias(sound: Sound) -> SoundAlias needs { Playback } fails { AudioError } {
+    let raw = NativeSound {}
+    check_audio(Playback.sound_alias(sound.raw, mut raw))?
+    let voice = Sound { raw, device: sound.device }
+    SoundAlias { voice: move voice, source: sound }
+}
+
+/// Borrows the alias for independent playback controls without allowing sample replacement.
+pub fn SoundAlias.sound(alias: SoundAlias) -> view Sound { alias.voice }
+
+/// Stops and releases only this voice. The source and other aliases are unaffected.
+pub fn SoundAlias.close(move alias: SoundAlias) needs { Playback } {
+    let SoundAlias { voice, source } = move alias
+    let Sound { raw, device } = move voice
+    Playback.alias_close(raw)
+}
+
+/// Starts or restarts this voice without changing any aliases.
+pub fn Sound.play(sound: Sound) needs { Playback } {
+    Playback.sound_play(sound.raw)
+}
+
+/// Pauses playback without discarding the current position.
+pub fn Sound.pause(sound: Sound) needs { Playback } {
+    Playback.sound_pause(sound.raw)
+}
+
+/// Resumes a paused voice. Does not restart a stopped voice.
+pub fn Sound.resume(sound: Sound) needs { Playback } {
+    Playback.sound_resume(sound.raw)
+}
+
+/// Stops and rewinds playback, discarding queued data.
+pub fn Sound.stop(sound: Sound) needs { Playback } {
+    Playback.sound_stop(sound.raw)
+}
+
+/// Returns true only while playing and not paused.
+pub fn Sound.is_playing(sound: Sound) -> bool needs { Playback } {
+    Playback.sound_playing(sound.raw)
+}
+
+/// Sets gain from zero (silent) to one (full volume).
+pub fn Sound.set_volume(sound: Sound, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, 0.0, 1.0)?
+    Playback.sound_volume(sound.raw, value)
+}
+
+/// Sets a playback speed multiplier between 0.25 and 4, changing pitch and speed together.
+pub fn Sound.set_pitch(sound: Sound, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, 0.25, 4.0)?
+    Playback.sound_pitch(sound.raw, value)
+}
+
+/// Sets stereo pan from -1 (left) through zero (center) to 1 (right).
+pub fn Sound.set_pan(sound: Sound, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, -1.0, 1.0)?
+    Playback.sound_pan(sound.raw, value)
+}
+
+/// Folds stereo to mono before panning, without changing stored samples. Disabled by default.
+/// Enabling may fail to allocate the native processor; closing the voice automatically detaches it.
+pub fn Sound.set_mono(sound: Sound, enabled: bool) needs { Playback } fails { AudioError } {
+    check_audio(Playback.mono(sound.raw.stream, enabled))?
+}

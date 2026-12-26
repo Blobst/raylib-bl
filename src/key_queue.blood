@@ -1,0 +1,67 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum KeyPress { Known(Key), Unmapped(i32) }
+
+@derive(Copy, Eq)
+pub struct Window.InvalidCodepoint { pub code: i32 }
+
+/// Distinguishes raylib's empty queue sentinel from named keys and additional GLFW key codes.
+priv fn decode_key_press(code: i32) -> Option<KeyPress> {
+    let key: Key = match code {
+        0 => return .None,
+        32 => .Space, 39 => .Apostrophe, 44 => .Comma, 45 => .Minus,
+        46 => .Period, 47 => .Slash,
+        48 => .Zero, 49 => .One, 50 => .Two, 51 => .Three, 52 => .Four,
+        53 => .Five, 54 => .Six, 55 => .Seven, 56 => .Eight, 57 => .Nine,
+        59 => .Semicolon, 61 => .Equal,
+        65 => .A, 66 => .B, 67 => .C, 68 => .D, 69 => .E, 70 => .F,
+        71 => .G, 72 => .H, 73 => .I, 74 => .J, 75 => .K, 76 => .L,
+        77 => .M, 78 => .N, 79 => .O, 80 => .P, 81 => .Q, 82 => .R,
+        83 => .S, 84 => .T, 85 => .U, 86 => .V, 87 => .W, 88 => .X,
+        89 => .Y, 90 => .Z,
+        91 => .LeftBracket, 92 => .Backslash, 93 => .RightBracket, 96 => .Grave,
+        256 => .Escape, 257 => .Enter, 258 => .Tab, 259 => .Backspace,
+        260 => .Insert, 261 => .Delete,
+        262 => .Right, 263 => .Left, 264 => .Down, 265 => .Up,
+        266 => .PageUp, 267 => .PageDown, 268 => .Home, 269 => .End,
+        280 => .CapsLock, 281 => .ScrollLock, 282 => .NumLock,
+        283 => .PrintScreen, 284 => .Pause,
+        290 => .F1, 291 => .F2, 292 => .F3, 293 => .F4, 294 => .F5, 295 => .F6,
+        296 => .F7, 297 => .F8, 298 => .F9, 299 => .F10, 300 => .F11, 301 => .F12,
+        320 => .Keypad0, 321 => .Keypad1, 322 => .Keypad2, 323 => .Keypad3,
+        324 => .Keypad4, 325 => .Keypad5, 326 => .Keypad6, 327 => .Keypad7,
+        328 => .Keypad8, 329 => .Keypad9, 330 => .KeypadDecimal,
+        331 => .KeypadDivide, 332 => .KeypadMultiply, 333 => .KeypadSubtract,
+        334 => .KeypadAdd, 335 => .KeypadEnter, 336 => .KeypadEqual,
+        340 => .LeftShift, 341 => .LeftControl, 342 => .LeftAlt, 343 => .LeftSuper,
+        344 => .RightShift, 345 => .RightControl, 346 => .RightAlt, 347 => .RightSuper,
+        348 => .Menu,
+        n => return .Some(.Unmapped(n)),
+    }
+    .Some(.Known(key))
+}
+
+/// Decodes the empty sentinel or a Unicode scalar, preserving an invalid native value on failure.
+priv fn decode_char(code: i32) -> Option<std.text.Char> fails { Window.InvalidCodepoint } {
+    if code == 0 { return .None }
+    if code < 0 || code > 1114111 || (code >= 55296 && code <= 57343) {
+        fail Window.InvalidCodepoint { code }
+    }
+    .Some(std.text.Char(code.to_u32()))
+}
+
+/// Removes the oldest key press, excluding repeats. Returns None when empty.
+/// GLFW codes outside raylib's Key enum are preserved as Unmapped.
+/// Each poll replaces the queue and retains only the first 16 presses.
+pub fn Window.next_key_press(mut window: Window) -> Option<KeyPress> needs { Input } {
+    decode_key_press(Input.next_key_press())
+}
+
+/// Removes the oldest layout-dependent Unicode scalar, independently of the key queue.
+/// Each poll retains the first 16 characters and discards unread ones from the previous poll.
+/// Returns None when empty. An invalid scalar is consumed and reported with its native code.
+pub fn Window.next_char(mut window: Window) -> Option<std.text.Char>
+    needs { Input } fails { Window.InvalidCodepoint } {
+    decode_char(Input.next_char())?
+}

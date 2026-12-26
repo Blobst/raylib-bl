@@ -1,0 +1,140 @@
+namespace examples.window_lab
+
+const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+const PANEL: raylib.Color = raylib.Color { r: 30, g: 42, b: 65 }
+const GRID: raylib.Color = raylib.Color { r: 43, g: 59, b: 86 }
+const MINT: raylib.Color = raylib.Color { r: 99, g: 235, b: 211 }
+const MUTED: raylib.Color = raylib.Color { r: 159, g: 181, b: 215 }
+const PEACH: raylib.Color = raylib.Color { r: 255, g: 163, b: 129 }
+
+/// Draws a display at its reported aspect ratio, using the frame color to mark selection.
+priv fn preview(frame: raylib.Frame, size: raylib.Size, center: i32, bottom: i32,
+                space: i32, height: i32, selected: bool) needs { raylib.Graphics } {
+    let scale = std.num.min(space.to_f32() / size.width.to_f32(), height.to_f32() / size.height.to_f32())
+    let w = std.num.max(1, (size.width.to_f32() * scale).to_i32())
+    let h = std.num.max(1, (size.height.to_f32() * scale).to_i32())
+    let x = center - w / 2
+    let y = bottom - h
+    let rim = if selected { MINT } else { MUTED }
+    frame.draw_rectangle_at(center - 10, bottom, 20, 26, rim)
+    frame.draw_rectangle_at(center - 40, bottom + 24, 80, 4, rim)
+    frame.draw_rectangle_at(x - 5, y - 5, w + 10, h + 10, rim)
+    frame.draw_rectangle_at(x, y, w, h, INK)
+    if w < 48 || h < 48 { return }
+    let sky = if selected { raylib.Color { r: 110, g: 74, b: 188 } } else { GRID }
+    let horizon = if selected { PEACH } else { raylib.SKYBLUE }
+    let sea = if selected { raylib.Color { r: 88, g: 74, b: 150 } } else { PANEL }
+    let area = raylib.Rectangle { x: x.to_f32(), y: y.to_f32(), width: w.to_f32(), height: h.to_f32() }
+    frame.draw_rectangle_gradient(area, sky, horizon, horizon, sky)
+    let line = y + h * 3 / 5
+    let sun = x + w * 2 / 3
+    let radius = std.num.min(w, h) / 5
+    frame.draw_circle_at(sun, line - radius / 2, radius.to_f32(), if selected { raylib.GOLD } else { raylib.WHITE })
+    frame.draw_rectangle_at(x, line, w, bottom - line, sea)
+    for row in 0i32..7 {
+        let half = radius * (8 - row) / 10
+        frame.draw_rectangle_at(sun - half + (row % 3 - 1) * 3, line + 2 + row * h / 18, 2 * half, 2, horizon)
+    }
+    for i in 0i32..5 {
+        let px = x + w * (i + 1) / 7
+        frame.draw_rectangle_at(px, line + h / 5 + (i % 3) * 7, w / 14, 2, sky)
+    }
+}
+
+/// Copies display details only on an explicit key press. Never reads the clipboard.
+priv fn copy_details(window: raylib.Window, output: raylib.Monitor) -> str
+    needs { raylib.WindowHost, raylib.Clipboard, raylib.Diagnostics } fails { std.Malformed, raylib.Clipboard.Error } {
+    let text = "${output.name}: ${output.size.width} x ${output.size.height}, ${output.refresh_rate} Hz"
+    try {
+        window.set_clipboard_text(text)?
+        "Copied display details"
+    } catch {
+        raylib.Clipboard.Error.NotFocused => "Focus the window first",
+        raylib.Clipboard.Error.Unsupported => "Clipboard unavailable",
+        _ => ?,
+    }
+}
+
+/// Enters fullscreen on the selected display or returns to a regular window.
+priv fn toggle(mut window: raylib.Window, index: i32) -> str needs { raylib.Desktop } fails { raylib.Window.Error } {
+    if window.is_maximized() { return "Restore the window first" }
+    try {
+        if window.mode() == .Windowed {
+            window.set_mode(.Fullscreen)?
+            window.set_monitor(index)?
+        } else {
+            window.set_mode(.Windowed)?
+        }
+        ""
+    } catch {
+        raylib.Window.Error.Unsupported => "Mode unavailable",
+        raylib.Window.Error.InvalidState => "Restore the window first",
+        raylib.Window.Error.MissingMode => "No display mode",
+        _ => ?,
+    }
+}
+
+/// Shows a pair of connected displays at a time and compares logical size with framebuffer pixels.
+pub fn main() fails {
+    raylib.Window.OpenError, raylib.Window.Error, raylib.Clipboard.Error, std.Malformed, raylib.Frame.TextError, raylib.Frame.ScreenshotError
+} {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open_with(896, 544, "raylib • window lab", raylib.Window.Options {
+            resizable: true, high_dpi: true
+        })?
+        defer raylib.Window.close(move window)
+        window.set_min_size(800, 480)?
+        window.set_target_fps(60)
+        let protocol = if window.backend() == .Wayland { "Wayland" } else { "X11" }
+        let selected = 0i32
+        let status = ""
+        while !window.should_close() {
+            let count = window.monitor_count()
+            if count == 0 { break }
+            if selected >= count { selected = 0 }
+            if window.is_key_pressed(.Right) { selected = (selected + 1) % count; status = "" }
+            if window.is_key_pressed(.Left) { selected = (selected + count - 1) % count; status = "" }
+            if window.is_key_pressed(.F) { status = toggle(mut window, selected)? }
+            let output = window.monitor(selected)?
+            if window.is_key_pressed(.C) { status = copy_details(window, output)? }
+            let first = selected - selected % 2
+            let pair = first + 1 < count
+            let other = if pair { window.monitor(first + 1 - selected % 2)?.size } else { output.size }
+            let screen = window.screen_size()
+            let pixels = window.render_size()
+            let width = screen.width
+            let footer = screen.height - 180
+            let slot = if pair { (width - 64) / 2 } else { width - 64 }
+            let height = std.num.max(1, footer - 168)
+            let mode = if window.is_fullscreen() { "Windowed" } else { "Fullscreen" }
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(INK)
+            frame.draw_text("Window lab", 32, 22, 36, raylib.WHITE)?
+            frame.draw_text(status, 300, 30, 20, PEACH)?
+            frame.draw_text(protocol, width - 146, 28, 24, MINT)?
+            frame.draw_rectangle_at(32, 80, width - 64, footer - 80, PANEL)
+            for i in 1i32..((width - 64) / 32) { frame.draw_rectangle_at(32 + i * 32, 80, 1, footer - 80, GRID) }
+            for j in 1i32..((footer - 80) / 32) { frame.draw_rectangle_at(32, 80 + j * 32, width - 64, 1, GRID) }
+            let left = selected == first
+            preview(frame, if left { output.size } else { other }, 32 + slot / 2, footer - 56, slot - 64, height, left)
+            if pair {
+                preview(frame, if left { other } else { output.size }, 32 + slot + slot / 2, footer - 56, slot - 64, height, !left)
+            }
+            let mid = width / 2
+            frame.draw_text("Display ${selected + 1} / $count", 32, footer + 20, 20, MINT)?
+            frame.with_clip(raylib.ClipRect { x: 206, y: footer, width: mid - 226, height: 48 }) { label =>
+                label.draw_text(output.name, 206, footer + 20, 20, MUTED)?
+            }?
+            frame.draw_text("${output.size.width} x ${output.size.height}    ${output.refresh_rate} Hz", 32, footer + 56, 28, raylib.WHITE)?
+            frame.draw_text("Window", mid + 16, footer + 20, 20, MUTED)?
+            frame.draw_text("${width} x ${screen.height}", mid + 16, footer + 56, 24, raylib.WHITE)?
+            frame.draw_text("Pixels", mid + 16 + mid / 2, footer + 20, 20, MUTED)?
+            frame.draw_text("${pixels.width} x ${pixels.height}", mid + 16 + mid / 2, footer + 56, 24, raylib.WHITE)?
+            frame.draw_rectangle_at(32, footer + 108, width - 64, 2, GRID)
+            frame.draw_text("Arrows   Select display", 32, footer + 136, 20, MINT)?
+            frame.draw_text("F   $mode", mid - 70, footer + 136, 20, PEACH)?
+            frame.draw_text("C   Copy details", width - 228, footer + 136, 20, raylib.WHITE)?
+        }
+    }
+}

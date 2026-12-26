@@ -1,0 +1,10 @@
+--- a/src/rmodels.c
++++ b/src/rmodels.c
+@@ -1285,6 +1285,7 @@
+     }
+ 
+     mesh->vboId = (unsigned int *)RL_CALLOC(MAX_MESH_VERTEX_BUFFERS, sizeof(unsigned int));
++    if (mesh->vboId == NULL) return;
+ 
+     mesh->vaoId = 0;        // Vertex Array Object
+     mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION] = 0;     // Vertex buffer: positions

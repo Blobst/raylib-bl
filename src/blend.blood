@@ -1,0 +1,28 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum BlendMode { Alpha, Additive, Multiplied, AddColors, SubtractColors, Premultiplied }
+
+/// Maps each standard blend to the corresponding pinned raylib constant.
+priv fn blend_code(mode: BlendMode) -> i32 {
+    match mode {
+        .Alpha => 0, .Additive => 1, .Multiplied => 2, .AddColors => 3,
+        .SubtractColors => 4, .Premultiplied => 5,
+    }
+}
+
+/// Reinstates the enclosing blend mode without retaining its temporary replacement.
+priv fn restore_blend(previous: i32) needs { Graphics } {
+    let _mode = Graphics.blend_mode(previous)
+}
+
+/// Blends drawing with the destination until the callback returns or fails. Nested scopes
+/// restore the previous mode. `Additive` scales the source by its alpha; `AddColors` does
+/// not. `SubtractColors` computes source minus destination. `Premultiplied` expects RGB
+/// already scaled by alpha. The default is `Alpha`. Clears do not use blending.
+pub fn Frame.with_blend(frame: Frame, mode: BlendMode, draw: |Frame| -> () fails E)
+    needs { Graphics } fails E {
+    let previous = Graphics.blend_mode(blend_code(mode))
+    defer restore_blend(previous)
+    draw(frame)?
+}

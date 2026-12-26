@@ -1,0 +1,110 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeMusic {
+    stream: NativeStream = NativeStream {}
+    frames: u32 = 0
+    looping: bool = false
+    kind: i32 = 0
+    context: u64 = 0
+    bytes: u64 = 0
+}
+
+pub linear struct Music { priv raw: NativeMusic, priv device: view AudioDevice }
+
+/// Copies a trusted WAV, Ogg Vorbis, MP3 or FLAC file into an owned streaming decoder.
+/// Accepts at most 256 MiB encoded, mono or stereo at 8–192 kHz, with a known positive length.
+/// Loops by default. Release the decoder and its encoded bytes with `Music.close`.
+pub fn AudioDevice.music(device: AudioDevice, bytes: [u8]) -> Music from { device }
+    needs { Playback } fails { AudioError } {
+    let raw = NativeMusic {}
+    check_audio(Playback.music(mut raw, bytes))?
+    Music { raw, device }
+}
+
+/// Reads a trusted regular file of at most 256 MiB. Only decoded PCM streams in chunks.
+/// Oversized files fail with `std.sys.IoError` before opening the decoder.
+pub fn AudioDevice.load_music(device: AudioDevice, path: str) -> Music from { device }
+    needs { Playback, std.sys.Fs } fails { AudioError, std.sys.IoError } {
+    device.music(read_asset(path)?)?
+}
+
+/// Stops playback, unlinks the stream and releases the decoder before its input bytes.
+pub fn Music.close(move music: Music) needs { Playback } {
+    let Music { raw, device } = move music
+    Playback.music_close(raw)
+}
+
+/// Refills processed buffers on the caller's thread. Call every frame after play, even when looping.
+/// Playback stops on allocation or decoder failure. A stopped stream requires no work.
+pub fn Music.update(music: Music) needs { Playback } fails { AudioError } {
+    check_audio(Playback.music_update(music.raw))?
+}
+
+/// Moves a playing or paused decoder to `seconds` in [0, duration), discarding pending PCM.
+/// Call `update` to refill it. Invalid positions fail without seeking; decoder failure stops playback.
+pub fn Music.seek(music: Music, seconds: f32) needs { Playback } fails { AudioError } {
+    check_audio(Playback.music_seek(music.raw, seconds))?
+}
+
+/// Changes whether future refills wrap to the beginning. Queued audio is not discarded.
+pub fn Music.set_looping(mut music: Music, enabled: bool) { music.raw.looping = enabled }
+
+/// Reports the current refill policy.
+pub fn Music.is_looping(music: Music) -> bool { music.raw.looping }
+
+/// Returns the decoded duration in seconds at normal pitch.
+pub fn Music.duration(music: Music) -> f32 needs { Playback } { Playback.music_length(music.raw) }
+
+/// Estimates the mixer cursor in seconds, excluding queued data and padding but not device latency.
+/// Returns zero after stopping or when a non-looping stream finishes.
+pub fn Music.position(music: Music) -> f32 needs { Playback } { Playback.music_time(music.raw) }
+
+/// Rewinds and starts playback. Call `update` immediately and once per frame.
+pub fn Music.play(music: Music) needs { Playback } {
+    Playback.music_play(music.raw)
+}
+
+/// Pauses playback without discarding the current position.
+pub fn Music.pause(music: Music) needs { Playback } {
+    Playback.music_pause(music.raw)
+}
+
+/// Resumes a paused voice. Does not restart a stopped voice.
+pub fn Music.resume(music: Music) needs { Playback } {
+    Playback.music_resume(music.raw)
+}
+
+/// Stops and rewinds playback, discarding queued data.
+pub fn Music.stop(music: Music) needs { Playback } {
+    Playback.music_stop(music.raw)
+}
+
+/// Returns true only while playing and not paused.
+pub fn Music.is_playing(music: Music) -> bool needs { Playback } {
+    Playback.music_playing(music.raw)
+}
+
+/// Sets gain from zero (silent) to one (full volume).
+pub fn Music.set_volume(music: Music, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, 0.0, 1.0)?
+    Playback.music_volume(music.raw, value)
+}
+
+/// Sets a playback speed multiplier between 0.25 and 4, changing pitch and speed together.
+pub fn Music.set_pitch(music: Music, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, 0.25, 4.0)?
+    Playback.music_pitch(music.raw, value)
+}
+
+/// Sets stereo pan from -1 (left) through zero (center) to 1 (right).
+pub fn Music.set_pan(music: Music, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, -1.0, 1.0)?
+    Playback.music_pan(music.raw, value)
+}
+
+/// Folds stereo to mono before panning, without changing stored samples. Disabled by default.
+/// Enabling may fail to allocate the native processor; closing the voice automatically detaches it.
+pub fn Music.set_mono(music: Music, enabled: bool) needs { Playback } fails { AudioError } {
+    check_audio(Playback.mono(music.raw.stream, enabled))?
+}

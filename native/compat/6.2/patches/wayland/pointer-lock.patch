@@ -1,0 +1,32 @@
+--- a/src/external/glfw/src/input.c
++++ b/src/external/glfw/src/input.c
+@@ -606,4 +606,13 @@
+             }
+
++#if defined(_GLFW_WAYLAND)
++            // raylib-bl: Reject unsupported locks before changing mode, even before pointer enter.
++            if (value == GLFW_CURSOR_DISABLED && _glfw.platform.platformID == GLFW_PLATFORM_WAYLAND &&
++                (!_glfw.wl.relativePointerManager || !_glfw.wl.pointerConstraints))
++            {
++                _glfwInputError(GLFW_FEATURE_UNAVAILABLE, "Wayland: Pointer lock unavailable");
++                return;
++            }
++#endif
+             if (window->cursorMode == value)
+                 return;
+--- a/src/external/glfw/src/wl_window.c
++++ b/src/external/glfw/src/wl_window.c
+@@ -2981,4 +2981,7 @@
+ const char* _glfwGetScancodeNameWayland(int scancode)
+ {
++    // raylib-bl: A seat may have no keyboard or may not have delivered its keymap yet.
++    if (!_glfw.wl.xkb.state || !_glfw.wl.xkb.keymap) return NULL;
++
+     if (scancode < 0 || scancode > 255)
+     {
+@@ -3231,4 +3234,5 @@
+         _glfwInputError(GLFW_FEATURE_UNAVAILABLE,
+                         "Wayland: The compositor does not support locking the pointer");
++        return;
+     }
+

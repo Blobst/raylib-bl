@@ -1,0 +1,23 @@
+namespace raylib
+
+test "a nested clip keeps only the common pixels" {
+    let parent = ClipRect { x: 6, y: 4, width: 11, height: 7 }
+    let child = ClipRect { x: 3, y: 8, width: 7, height: 12 }
+    assert clip_intersection(child, parent) == .Some(ClipRect { x: 6, y: 8, width: 4, height: 3 })
+}
+
+test "clips that touch at an edge have no pixels in common" {
+    let bounds = ClipRect { x: 0, y: 0, width: 16, height: 8 }
+    assert clip_intersection(ClipRect { y: 8, ..bounds }, bounds) is .None
+}
+
+test "negative clip widths are empty" {
+    let bounds = ClipRect { x: 0, y: 0, width: 16, height: 8 }
+    assert clip_intersection(ClipRect { x: 5, width: -3, ..bounds }, bounds) is .None
+}
+
+test "clipping to the target happens before the native signed edge calculation" {
+    let bounds = ClipRect { x: 0, y: 0, width: 320, height: 200 }
+    let request = ClipRect { x: 17, y: 21, width: 2147483647, height: 2147483647 }
+    assert clip_intersection(request, bounds) == .Some(ClipRect { x: 17, y: 21, width: 303, height: 179 })
+}

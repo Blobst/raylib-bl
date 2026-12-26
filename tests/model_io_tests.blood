@@ -1,0 +1,78 @@
+namespace raylib
+
+test "model loader recognizes extensionless OBJ after a BOM, blank lines and comments" {
+    provide { Meshes, std.sys.MemFs } {
+        let bytes = Vec.new<u8>()
+        bytes.push_bytes([0xefu8, 0xbb, 0xbf])
+        bytes.push_bytes("\r\n  # glTF\n\to Tile\n${OBJ_TRI}f 1 2 3\n")
+        std.sys.Fs.write("shape", bytes)?
+        let model = Model.load("shape")?
+        defer Model.close(move model)
+        assert model.geometry[0].triangle_count() == 1
+    }
+}
+
+test "model loader resolves OBJ materials relative to a misleading GLB filename" {
+    provide { Meshes, std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("asset")?
+        std.sys.write_text("asset/shape.glb", "mtllib wall.mtl\n${OBJ_TRI}usemtl brick\nf 1 2 3\n")?
+        std.sys.write_text("asset/wall.mtl", "newmtl brick\nKd 1 0 0\n")?
+        let model = Model.load("asset/shape.glb")?
+        defer Model.close(move model)
+        let slot = model.part(0).get()?.material
+        assert model.material(slot).get()?.tint == Color { r: 255, g: 0, b: 0 }
+    }
+}
+
+test "model loader recognizes glTF JSON with whitespace and a misleading OBJ filename" {
+    provide { Meshes, std.sys.MemFs } {
+        let text = GLTF_TEST.replace("test.bin", GLTF_BUFFER)
+        std.sys.write_text("scene.obj", " \t\n\r$text")?
+        let model = Model.load("scene.obj")?
+        defer Model.close(move model)
+        assert model.part_count() == 2
+    }
+}
+
+test "model loader recognizes a binary GLB without an extension" {
+    provide { Meshes, std.sys.MemFs } {
+        std.sys.Fs.write("scene", triangle_glb())?
+        let model = Model.load("scene")?
+        defer Model.close(move model)
+        assert model.geometry[0].vertex(1).get()?.position.x == 2.0
+    }
+}
+
+test "model loader rejects a GLB declaring less than its actual size" {
+    provide { Meshes, std.sys.MemFs } {
+        let bytes = triangle_glb()
+        bytes.put_u32_le(8, bytes.len().to_u32() - 4)
+        std.sys.Fs.write("scene.glb", bytes)?
+        let rejected = try { check_model_file("scene.glb")?; false } catch { Model.Error.InvalidData => true, _ => ? }
+        assert rejected
+    }
+}
+
+test "model loader rejects a truncated GLB header without trying OBJ" {
+    provide { Meshes, std.sys.MemFs } {
+        std.sys.write_text("scene.obj", "glTF")?
+        let rejected = try { check_model_file("scene.obj")?; false } catch { Model.Error.InvalidData => true, _ => ? }
+        assert rejected
+    }
+}
+
+test "model loader does not treat arbitrary JSON as glTF" {
+    provide { Meshes, std.sys.MemFs } {
+        std.sys.write_text("scene.gltf", r#"{"note":"asset.version 2.0"}"#)?
+        let rejected = try { check_model_file("scene.gltf")?; false } catch { Model.Error.Unsupported => true, _ => ? }
+        assert rejected
+    }
+}
+
+test "model loader rejects binary data hidden in an OBJ comment" {
+    provide { Meshes, std.sys.MemFs } {
+        std.sys.write_text("scene.obj", "#\0\n${OBJ_TRI}f 1 2 3\n")?
+        let rejected = try { check_model_file("scene.obj")?; false } catch { Model.Error.Unsupported => true, _ => ? }
+        assert rejected
+    }
+}

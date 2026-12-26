@@ -1,0 +1,27 @@
+--- a/src/external/par_shapes.h
++++ b/src/external/par_shapes.h
+@@ -322,10 +322,11 @@
+ void par_shapes__compute_welded_normals(par_shapes_mesh* m)
+ {
+     const float epsilon = par_shapes__epsilon_welded_normals;
+-    m->normals = PAR_MALLOC(float, m->npoints * 3);
+     PAR_SHAPES_T* weldmap = PAR_MALLOC(PAR_SHAPES_T, m->npoints);
+     par_shapes_mesh* welded = par_shapes_weld(m, epsilon, weldmap);
+     par_shapes_compute_normals(welded);
++    // raylib-bl: welding clones and rescales any existing normals before computing them.
++    m->normals = PAR_MALLOC(float, m->npoints * 3);
+     float* pdst = m->normals;
+     for (int i = 0; i < m->npoints; i++, pdst += 3) {
+         int d = weldmap[i];
+@@ -1715,8 +1716,9 @@
+             assert(nindex < mesh->npoints);
+             while (true) {
+ 
+-                // If this isn't "self" and it's colocated, then weld it!
+-                if (nindex != p && weldmap[nindex] == nindex) {
++                // raylib-bl: compaction reads condensed_map in order. Never remap an
++                // earlier representative to a point that has no compact index yet.
++                if (nindex > p && weldmap[nindex] == nindex) {
+                     float const* thatpt = mesh->points + nindex * 3;
+                     float dist2 = par_shapes__sqrdist3(thatpt, pt);
+                     if (dist2 < epsilon) {

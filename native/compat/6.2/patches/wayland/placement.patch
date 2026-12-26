@@ -1,0 +1,10 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -1824,5 +1824,6 @@
+         CORE.Window.position.y = monitorY + (monitorHeight - (int)CORE.Window.render.height)/2;
+     #endif
+-        SetWindowPosition(CORE.Window.position.x, CORE.Window.position.y);
++        // raylib-bl: The Wayland compositor places windows.
++        if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) SetWindowPosition(CORE.Window.position.x, CORE.Window.position.y);
+
+         if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MINIMIZED)) MinimizeWindow();

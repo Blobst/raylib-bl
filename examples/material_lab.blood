@@ -1,0 +1,152 @@
+namespace examples.material_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 156, b: 115 }
+priv const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+priv const PANEL: raylib.ClipRect = raylib.ClipRect { x: 32, y: 80, width: 832, height: 372 }
+priv const CAMERA: raylib.Camera3D = raylib.Camera3D {
+    position: raylib.Vector3 { x: 7.0, y: 18.0, z: 29.0 }
+    target: raylib.Vector3 { y: 1.55 }
+    fovy: 24.0
+    projection: .Orthographic
+}
+priv const TILES: str = r#"#version 330
+in vec3 vertexPosition;
+in vec3 vertexNormal;
+in mat4 instanceTransform;
+uniform mat4 mvp;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+void main() {
+    float height = instanceTransform[1].y;
+    fragTexCoord = vec2(clamp((height - 0.4)/2.6, 0.01, 0.99), 0.5);
+    float light = vertexNormal.y > 0.0 ? 1.0 : (0.47 + 0.31*vertexPosition.y - 0.19*vertexNormal.x);
+    fragColor = vec4(vec3(light), 1.0);
+    gl_Position = mvp * instanceTransform * vec4(vertexPosition, 1.0);
+}
+"#
+
+/// Makes a small lookup texture for the shader's height coordinate.
+priv fn ramp(low: raylib.Color, mid: raylib.Color, high: raylib.Color) -> raylib.Image
+    needs { raylib.Images, raylib.ColorMath } fails { raylib.Image.Error, raylib.Color.Error } {
+    let colors = [raylib.BLANK; 128]
+    for i in 0..64 {
+        let t = i.to_f32() / 63.0
+        colors[i] = low.lerp(mid, t)?
+        colors[i + 64] = mid.lerp(high, t)?
+    }
+    raylib.Image.from_pixels(128, 1, colors)?
+}
+
+/// Marks the center of the ripple with a camera-facing pin.
+priv fn pin() -> raylib.Image needs { raylib.Images } fails { raylib.Image.Error } {
+    let icon = raylib.Image.solid(33, 49, raylib.BLANK)?
+    icon.draw_rectangle_at(13, 16, 7, 33, INK)
+    icon.draw_rectangle_at(15, 16, 3, 32, raylib.WHITE)
+    icon.draw_circle_at(16, 16, 16, INK)
+    icon.draw_circle_at(16, 16, 13, raylib.WHITE)
+    icon.draw_circle_at(16, 16, 10, INK)
+    icon.draw_circle_at(16, 16, 7, raylib.GOLD)
+    move icon
+}
+
+/// Intersects the pointer ray with the middle height of the field.
+priv fn locate(ray: raylib.Ray) -> raylib.Vector3 {
+    let t = (1.55 - ray.position.y) / ray.direction.y
+    raylib.Vector3 {
+        x: std.num.clamp(ray.position.x + t * ray.direction.x, -14.0, 14.0)
+        z: std.num.clamp(ray.position.z + t * ray.direction.z, -8.0, 8.0)
+    }
+}
+
+/// Scales one unit cube per tile, keeping its bottom at ground level.
+priv fn ripple(mut tiles: [raylib.Matrix], center: raylib.Vector3, phase: f32) needs { raylib.CameraMath } {
+    for i in 0..tiles.len() {
+        let x = (i % 29).to_f32() - 14.0
+        let z = (i / 29).to_f32() - 8.0
+        let dx = x - center.x
+        let dz = z - center.z
+        let distance = (dx * dx + dz * dz).sqrt()
+        let height = 1.7 + 1.3 * (1.16 * distance - phase).cos() / (1.0 + 0.023 * distance)
+        let stretch = raylib.Matrix.scaling(raylib.Vector3 { x: 1.0, y: height, z: 1.0 })
+        tiles[i] = stretch.then(raylib.Matrix.translation(raylib.Vector3 { x, y: height * 0.5, z }))
+    }
+}
+
+/// Draws the whole field in one instanced call and the pin with the ordinary sprite shader.
+priv fn draw(frame: raylib.Frame, cube: raylib.GpuMesh, tiles: [raylib.Matrix], surface: raylib.Material,
+             marker: raylib.Texture, center: raylib.Vector3, warm: bool, paused: bool)
+    needs { raylib.Graphics, raylib.Diagnostics, raylib.CameraMath }
+    fails { raylib.Camera3D.Error, raylib.Material.Error, raylib.Frame.TextError, std.Malformed } {
+    frame.clear(INK)
+    frame.with_clip(PANEL) { panel =>
+        panel.draw_vertical_gradient(32, 80, 832, 372, raylib.Color { r: 42, g: 58, b: 93 },
+                                     raylib.Color { r: 21, g: 30, b: 52 })
+        panel.with_3d(CAMERA) { scene =>
+            scene.draw_instances(cube, tiles, surface)?
+            scene.draw_billboard(marker, raylib.Vector3 { x: center.x, y: 4.0, z: center.z }, 2.4, raylib.WHITE)
+        }?
+    }?
+    frame.draw_text("Material Lab", 32, 22, 36, raylib.WHITE)?
+    frame.draw_text("${tiles.len()} instances", 322, 30, 20, FAINT)?
+    let accent = if warm { PEACH } else { MINT }
+    let x = if warm { 728i32 } else { 584i32 }
+    frame.draw_rounded_rectangle(raylib.Rectangle { x: x.to_f32(), y: 21.0, width: 136.0, height: 38.0 }, 1.0, 12, accent)
+    frame.draw_text("1  Tide", 613, 30, 20, if warm { FAINT } else { INK })?
+    frame.draw_text("2  Ember", 749, 30, 20, if warm { INK } else { FAINT })?
+    frame.draw_text("Drag   Move ripple", 32, 484, 20, accent)?
+    frame.draw_text(if paused { "Space   Resume" } else { "Space   Pause" }, 379, 484, 20, raylib.GOLD)?
+    frame.draw_text("R   Reset", 764, 484, 20, raylib.WHITE)?
+}
+
+/// Shares a shader between two materials and reuses the transform array across frames.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.ScreenshotError, raylib.Frame.TextError,
+                      raylib.Camera3D.Error, raylib.Mesh.Error, raylib.Texture.Error, raylib.Image.Error,
+                      raylib.Color.Error, raylib.Shader.Error, raylib.Material.Error, std.Malformed } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • material lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let mesh = raylib.Mesh.cube(raylib.Vector3 { x: 0.92, y: 1.0, z: 0.92 })?
+        let cube = window.textures.take_mesh(move mesh, .Static)?
+        defer raylib.GpuMesh.close(move cube)
+        let shader = window.textures.shader(TILES, "")?
+        defer raylib.Shader.close(move shader)
+        let blue = ramp(raylib.Color { r: 63, g: 65, b: 164 }, raylib.Color { r: 28, g: 161, b: 212 }, MINT)?
+        let tide = window.textures.take_image(move blue)?
+        defer raylib.Texture.close(move tide)
+        let orange = ramp(raylib.Color { r: 102, g: 44, b: 147 }, raylib.Color { r: 244, g: 85, b: 103 }, raylib.GOLD)?
+        let ember = window.textures.take_image(move orange)?
+        defer raylib.Texture.close(move ember)
+        let icon = pin()?
+        let marker = window.textures.take_image(move icon)?
+        defer raylib.Texture.close(move marker)
+        let cool = raylib.Material { shader: .Some(shader), diffuse: .Some(tide) }
+        let hot = raylib.Material { shader: .Some(shader), diffuse: .Some(ember) }
+        let tiles = Vec.filled(29 * 17, raylib.Matrix.identity())
+        let center = raylib.Vector3 {}
+        let phase = 0.0f32
+        let paused = false
+        let warm = false
+        while !window.should_close() {
+            if window.is_key_pressed(.One) { warm = false }
+            if window.is_key_pressed(.Two) { warm = true }
+            if window.is_key_pressed(.Space) { paused = !paused }
+            if !paused {
+                phase += window.frame_time() * 3.0
+                if phase >= 6.2831853 { phase -= 6.2831853 }
+            }
+            let mouse = window.mouse_position()
+            if window.is_mouse_button_down(.Left) && mouse.x >= 32.0 && mouse.x < 864.0 &&
+               mouse.y >= 80.0 && mouse.y < 452.0 {
+                center = locate(window.screen_to_world_ray(CAMERA, mouse)?)
+            }
+            if window.is_key_pressed(.R) { phase = 0.0; center = raylib.Vector3 {}; warm = false; paused = false }
+            ripple(mut tiles, center, phase)
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            draw(frame, cube, tiles, if warm { hot } else { cool }, marker, center, warm, paused)?
+        }
+    }
+}

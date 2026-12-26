@@ -1,0 +1,87 @@
+namespace examples.collision_lab
+
+const INK: raylib.Color = raylib.Color { r: 18, g: 25, b: 42 }
+const GRID: raylib.Color = raylib.Color { r: 34, g: 46, b: 67 }
+const MINT: raylib.Color = raylib.Color { r: 85, g: 226, b: 192 }
+const CORAL: raylib.Color = raylib.Color { r: 255, g: 112, b: 98 }
+
+/// Builds a line segment in screen coordinates.
+priv fn line(x1: f32, y1: f32, x2: f32, y2: f32) -> raylib.Segment {
+    raylib.Segment {
+        start: raylib.Vector2 { x: x1, y: y1 }
+        end: raylib.Vector2 { x: x2, y: y2 }
+    }
+}
+
+/// Draws a fixed 32-pixel grid behind the two shapes.
+priv fn draw_grid(frame: raylib.Frame) needs { raylib.Graphics } {
+    let x = 32.0f32
+    while x <= 864.0 {
+        frame.draw_line(line(x, 96.0, x, 448.0), GRID)
+        x += 32.0
+    }
+    let y = 96.0f32
+    while y <= 448.0 {
+        frame.draw_line(line(32.0, y, 864.0, y), GRID)
+        y += 32.0
+    }
+}
+
+/// Highlights contact and marks the nearest point in the rectangle to the circle's center.
+priv fn draw_shapes(frame: raylib.Frame, rect: raylib.Rectangle, ball: raylib.Circle, accent: raylib.Color)
+    needs { raylib.Graphics } {
+    let nearest = raylib.Vector2 {
+        x: std.num.clamp(ball.center.x, rect.x, rect.x + rect.width)
+        y: std.num.clamp(ball.center.y, rect.y, rect.y + rect.height)
+    }
+    frame.draw_rectangle(rect, raylib.Color { a: 52, ..raylib.SKYBLUE })
+    frame.draw_rectangle_outline(rect, 3.0, raylib.SKYBLUE)
+    frame.draw_circle(ball.center, ball.radius, raylib.Color { a: 64, ..accent })
+    frame.draw_circle_outline(ball.center, ball.radius, accent)
+    frame.draw_thick_line(raylib.Segment { start: ball.center, end: nearest }, 2.0, accent)
+    frame.draw_circle(ball.center, 4.0, accent)
+    frame.draw_circle(nearest, 5.0, raylib.WHITE)
+}
+
+/// Moves the rectangle with WASD or the arrow keys. Click to pin the circle and scroll to resize it.
+pub fn main() fails { raylib.Window.OpenError, std.Malformed, raylib.Frame.TextError, raylib.Frame.ScreenshotError } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • collision lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let rect = raylib.Rectangle { x: 208.0, y: 208.0, width: 192.0, height: 128.0 }
+        let ball = raylib.Circle { center: raylib.Vector2 { x: 624.0, y: 272.0 }, radius: 64.0 }
+        let pinned = false
+
+        while !window.should_close() {
+            let step = 240.0 * window.frame_time()
+            if window.is_key_down(.A) || window.is_key_down(.Left) { rect.x -= step }
+            if window.is_key_down(.D) || window.is_key_down(.Right) { rect.x += step }
+            if window.is_key_down(.W) || window.is_key_down(.Up) { rect.y -= step }
+            if window.is_key_down(.S) || window.is_key_down(.Down) { rect.y += step }
+            rect.x = std.num.clamp(rect.x, 32.0, 864.0 - rect.width)
+            rect.y = std.num.clamp(rect.y, 96.0, 448.0 - rect.height)
+
+            if !pinned && window.is_cursor_on_screen() { ball.center = window.mouse_position() }
+            if window.is_mouse_button_pressed(.Left) { pinned = !pinned }
+            ball.radius = std.num.clamp(ball.radius + window.mouse_wheel().y * 4.0, 12.0, 96.0)
+            ball.center.x = std.num.clamp(ball.center.x, 32.0 + ball.radius, 864.0 - ball.radius)
+            ball.center.y = std.num.clamp(ball.center.y, 96.0 + ball.radius, 448.0 - ball.radius)
+            let contact = ball.intersects_rectangle(rect)
+            let accent = if contact { CORAL } else { MINT }
+
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(INK)
+            draw_grid(frame)
+            draw_shapes(frame, rect, ball, accent)
+            frame.draw_text("Collision lab", 32, 28, 36, raylib.WHITE)?
+            frame.draw_circle(raylib.Vector2 { x: 730.0, y: 46.0 }, 7.0, accent)
+            frame.draw_text(if contact { "CONTACT" } else { "CLEAR" }, 750, 36, 20, accent)?
+            frame.draw_text("WASD / arrows   Move box", 32, 485, 20, raylib.SKYBLUE)?
+            frame.draw_text("Wheel   Resize circle", 360, 485, 20, raylib.LIGHTGRAY)?
+            let hint = if pinned { "Click   Release circle" } else { "Click   Pin circle" }
+            frame.draw_text(hint, 646, 485, 20, accent)?
+        }
+    }
+}

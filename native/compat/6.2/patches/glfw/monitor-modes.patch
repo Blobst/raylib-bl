@@ -1,0 +1,34 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -195,6 +195,7 @@
+         {
+             // Get current monitor video mode
+             const GLFWvidmode *mode = glfwGetVideoMode(monitors[monitorIndex]);
++            if (!mode) { ErrorCallback(GLFW_PLATFORM_ERROR, "Missing fullscreen mode"); return; }
+             CORE.Window.display.width = mode->width;
+             CORE.Window.display.height = mode->height;
+ 
+@@ -690,6 +691,7 @@
+             TRACELOG(LOG_INFO, "GLFW: Selected fullscreen monitor: [%i] %s", monitor, glfwGetMonitorName(monitors[monitor]));
+ 
+             const GLFWvidmode *mode = glfwGetVideoMode(monitors[monitor]);
++            if (!mode) { ErrorCallback(GLFW_PLATFORM_ERROR, "Missing monitor mode"); return; }
+             glfwSetWindowMonitor(platform.handle, monitors[monitor], 0, 0, mode->width, mode->height, mode->refreshRate);
+         }
+         else
+@@ -1630,6 +1632,7 @@
+     {
+         // Set dimensions from monitor
+         const GLFWvidmode *mode = glfwGetVideoMode(monitor);
++        if (!mode) { glfwTerminate(); TRACELOG(LOG_WARNING, "GLFW: Failed to determine Monitor to center Window"); return -1; }
+ 
+         // Default display resolution to that of the current mode
+         CORE.Window.display.width = mode->width;
+@@ -1699,6 +1702,7 @@
+         {
+             GLFWmonitor *monitor = monitors[monitorIndex];
+             const GLFWvidmode *mode = glfwGetVideoMode(monitor);
++            if (!mode) { glfwTerminate(); TRACELOG(LOG_WARNING, "GLFW: Failed to determine Monitor to center Window"); return -1; }
+ 
+             // Default display resolution to that of the current mode
+             CORE.Window.display.width = mode->width;

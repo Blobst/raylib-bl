@@ -1,0 +1,169 @@
+namespace raylib
+
+pub linear struct Window { priv frames: u64, pub textures: TextureDevice }
+
+@derive(Copy, Eq)
+pub enum Window.OpenError {
+    NegativeSize
+    InvalidOptions
+    TitleTooLong
+    AlreadyOpen
+    WrongThread
+    TitleAllocation
+    GlfwInit(Option<GlfwError>)
+    PrimaryMonitor(Option<GlfwError>)
+    CreateWindow(Option<GlfwError>)
+    WindowMonitor(Option<GlfwError>)
+    GraphicsContext(Option<GlfwError>)
+    PlatformInit
+    WorkingDirectory(std.os.Errno)
+    DefaultTexture
+    DefaultShader
+    BackendUnavailable
+    Unknown(i32)
+}
+
+/// Decodes a failed open, preserving the GLFW cause or filesystem errno when available.
+priv fn open_error(status: i32, code: i32) -> Window.OpenError {
+    match status {
+        1 => .AlreadyOpen,
+        2 => .WrongThread,
+        3 => .TitleAllocation,
+        4 => .GlfwInit(glfw_error(code)),
+        5 => .PrimaryMonitor(glfw_error(code)),
+        6 => .CreateWindow(glfw_error(code)),
+        7 => .WindowMonitor(glfw_error(code)),
+        8 => .GraphicsContext(glfw_error(code)),
+        9 => .PlatformInit,
+        10 => .WorkingDirectory(std.os.Errno { code }),
+        11 => .DefaultTexture,
+        12 => .DefaultShader,
+        13 => .BackendUnavailable,
+        n => .Unknown(n),
+    }
+}
+
+@derive(Copy)
+priv struct WindowArgs { width: i32, height: i32, title: std.ffi.CStr }
+
+/// Validates dimensions and copies the NUL-terminated title into the current arena.
+priv fn window_args(width: i32, height: i32, title: str) -> WindowArgs
+    needs { std.mem.Arena } fails { Window.OpenError, std.Malformed } {
+    if width < 0 || height < 0 { fail .NegativeSize }
+    if title.len() > 4000 { fail .TitleTooLong }
+    WindowArgs { width, height, title: std.ffi.CStr.from_str(title)? }
+}
+
+/// Opens the application's only window and graphics context on the main thread.
+/// Either dimension may be zero to request fullscreen. Negative dimensions fail
+/// with `NegativeSize`. An embedded NUL in the title fails with `std.Malformed`.
+/// Titles over 4000 UTF-8 bytes fail with `TitleTooLong`.
+/// A memory-only build fails with `BackendUnavailable` instead of simulating a window.
+/// Register `defer raylib.Window.close(move window)` after a successful open.
+pub fn Window.open(width: i32, height: i32, title: str) -> Window
+    needs { WindowHost, Graphics, Input, Timing, WorkingDirectory, RandomSeed, Diagnostics }
+    fails { Window.OpenError, std.Malformed } {
+    Window.open_with(width, height, title, Window.Options {})?
+}
+
+@derive(Copy, Eq)
+pub struct Window.Options {
+    pub resizable: bool = false
+    pub hidden: bool = false
+    pub undecorated: bool = false
+    pub always_run: bool = false
+    pub vsync: bool = false
+    pub transparent: bool = false
+    pub high_dpi: bool = false
+    pub msaa_4x: bool = false
+}
+
+/// Builds one configuration without changing the flags of a live or future window.
+priv fn window_options(width: i32, height: i32, options: Window.Options) -> u32 fails { Window.OpenError } {
+    if options.hidden && (width == 0 || height == 0) { fail .InvalidOptions }
+    let flags = 0u32
+    if options.resizable { flags += 4 }
+    if options.undecorated { flags += 8 }
+    if options.transparent { flags += 16 }
+    if options.msaa_4x { flags += 32 }
+    if options.vsync { flags += 64 }
+    if options.hidden { flags += 128 }
+    if options.always_run { flags += 256 }
+    if options.high_dpi { flags += 8192 }
+    flags
+}
+
+/// Opens a window with per-open hints. All options default to false, as in `open`.
+/// Hidden and zero-dimension fullscreen are incompatible. Titles are limited to 4000 UTF-8
+/// bytes on both platforms. Transparency, HiDPI, multisampling and vsync depend on the driver.
+/// Like `open`, the returned window must be closed on every exit.
+pub fn Window.open_with(width: i32, height: i32, title: str, options: Window.Options) -> Window
+    needs { WindowHost, Graphics, Input, Timing, WorkingDirectory, RandomSeed, Diagnostics }
+    fails { Window.OpenError, std.Malformed } {
+    let code = 0i32
+    let status = provide { std.mem.Arena } {
+        let args = window_args(width, height, title)?
+        let flags = window_options(width, height, options)?
+        WindowHost.open(args.width, args.height, args.title, flags, mut code)
+    }
+    if status != 0 { fail open_error(status, code) }
+    Window { frames: 0, textures: TextureDevice { anchor: 0 } }
+}
+
+/// Consumes the window and releases its graphics context and native resources.
+pub fn Window.close(move window: Window)
+    needs { WindowHost, Graphics, Input, Timing, Diagnostics } {
+    let Window { frames, textures } = move window
+    let TextureDevice { anchor } = move textures
+    WindowHost.close()
+}
+
+/// Returns whether raylib has an initialized window, even without a window handle.
+pub fn Window.is_ready() -> bool needs { WindowHost } {
+    WindowHost.ready()
+}
+
+@derive(Copy, Eq)
+pub enum Window.Backend { X11, Wayland, Unknown(i32) }
+
+/// Identifies the active GLFW platform. XWayland windows report X11.
+pub fn Window.backend(window: Window) -> Window.Backend needs { WindowHost } {
+    window_backend(WindowHost.backend())
+}
+
+/// Decodes GLFW's platform ID, preserving values outside the two supported Linux targets.
+priv fn window_backend(platform: i32) -> Window.Backend {
+    match platform {
+        0x00060003 => .Wayland,
+        0x00060004 => .X11,
+        n => .Unknown(n),
+    }
+}
+
+/// Returns whether the last poll detected a close request or the exit key, initially Escape.
+pub fn Window.should_close(window: Window) -> bool needs { WindowHost } {
+    WindowHost.should_close()
+}
+
+/// Sets the maximum frames per second. Values below one disable the limiter.
+pub fn Window.set_target_fps(mut window: Window, fps: i32) needs { Timing, Diagnostics } {
+    Timing.set_target_fps(fps)
+}
+
+/// Returns the last completed frame's duration in seconds, including any wait.
+/// Returns zero before the first frame finishes.
+pub fn Window.frame_time(window: Window) -> f32 needs { Timing } {
+    Timing.frame_time()
+}
+
+/// Samples seconds since GLFW initialized for this window, including time spent waiting.
+/// An uninitialized GLFW would log an error and return zero. A live window owns its initialization.
+pub fn Window.elapsed_time(window: Window) -> f64 needs { Timing, Diagnostics } {
+    Timing.elapsed_time()
+}
+
+/// Samples the rounded FPS estimate over up to 30 frame-time samples.
+/// Call once per frame. Returns zero until raylib has taken its first sample.
+pub fn Window.fps(window: Window) -> i32 needs { Timing, Diagnostics } {
+    Timing.fps()
+}

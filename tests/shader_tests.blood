@@ -1,0 +1,145 @@
+namespace raylib
+
+test "omitting a stage does not try to read a file" {
+    provide { std.sys.MemFs } { assert shader_source("")? == "" }
+}
+
+test "an explicitly supplied shader file cannot silently choose a default stage" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("empty.fs", [])?
+        let missing = try { let _code = shader_source("empty.fs")?; false } catch {
+            Shader.Error.MissingSource => true, _ => ?,
+        }
+        assert missing
+    }
+}
+
+test "shader file loading preserves a GLSL version line" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("vertex.vs", "#version 330\nvoid main(){}")?
+        assert shader_source("vertex.vs")? == "#version 330\nvoid main(){}"
+    }
+}
+
+test "invalid shader UTF-8 fails before compilation" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("fragment.fs", [97u8, 255])?
+        let at = try { let _code = shader_source("fragment.fs")?; 0u64 } catch {
+            std.Malformed { at } => at, _ => ?,
+        }
+        assert at == 1
+    }
+}
+
+test "a NUL cannot silently truncate shader source" {
+    provide { std.mem.Arena } {
+        let at = try { let _code = shader_text("abc\0def")?; 0u64 } catch {
+            std.Malformed { at } => at, _ => ?,
+        }
+        assert at == 3
+    }
+}
+
+test "empty names cannot refer to uniform zero" {
+    let result = try check_uniform_name("")
+    assert result is .Err(.MissingUniform)
+}
+
+test "indexed locations cannot claim the whole reflected array capacity" {
+    let result = try check_uniform_name("colors[1]")
+    assert result is .Err(.UnsupportedUniform)
+}
+
+test "a named struct member can be looked up" { check_uniform_name("light.position")? }
+
+test "the vertex stage has its own error" {
+    let result = try check_shader(1)
+    assert result is .Err(.VertexCompile)
+}
+
+test "the fragment stage has its own error" {
+    let result = try check_shader(2)
+    assert result is .Err(.FragmentCompile)
+}
+
+test "the default shader fallback reports a link error" {
+    let result = try check_shader(3)
+    assert result is .Err(.Link)
+}
+
+test "the software renderer reports a missing capability rather than a compiler error" {
+    let result = try check_shader(5)
+    assert result is .Err(.Unsupported)
+}
+
+test "an inactive sampler differs from a missing uniform" {
+    let result = try check_shader(7)
+    assert result is .Err(.InactiveShader)
+}
+
+test "exhausting sampler slots has a specific error" {
+    let result = try check_shader(8)
+    assert result is .Err(.SamplerLimit)
+}
+
+test "unknown shader statuses keep the native code" {
+    let result = try check_shader(41)
+    assert result is .Err(.Unknown(41))
+}
+
+test "a renderer-owned matrix rejects even correctly typed writes" {
+    let result = try writable_uniform(NativeUniform { kind: 13, automatic: 1 }, .Matrix)
+    assert result is .Err(.ReservedUniform)
+}
+
+test "an integer write cannot bypass scoped sampler lifetime checks" {
+    let result = try uniform_count(NativeUniform { kind: 12 }, .Int, 1)
+    assert result is .Err(.TypeMismatch)
+}
+
+test "the reflected vec3 array capacity counts vectors, not floats" {
+    assert uniform_count(NativeUniform { kind: 2, count: 4 }, .Float, 12)? == 4
+}
+
+test "an array prefix need not fill the whole uniform" {
+    assert uniform_count(NativeUniform { kind: 7, count: 6 }, .Int, 8)? == 2
+}
+
+test "a partial last vector is rejected before the pointer crosses the ABI" {
+    let result = try uniform_count(NativeUniform { kind: 10, count: 5 }, .Uint, 8)
+    assert result is .Err(.InvalidCount)
+}
+
+test "uniform arrays cannot silently discard excess vectors" {
+    let result = try uniform_count(NativeUniform { kind: 1, count: 3 }, .Float, 8)
+    assert result is .Err(.InvalidCount)
+}
+
+test "the largest signed count is checked without narrowing the slice length" {
+    let result = try uniform_count(NativeUniform { kind: 3, count: 2147483647 }, .Float, 8589934592)
+    assert result is .Err(.InvalidCount)
+}
+
+test "a vector upload needs at least one element" {
+    let result = try uniform_count(NativeUniform { kind: 3 }, .Float, 0)
+    assert result is .Err(.InvalidCount)
+}
+
+test "unsigned integer uniforms reject signed data" {
+    let result = try uniform_count(NativeUniform { kind: 8 }, .Int, 1)
+    assert result is .Err(.TypeMismatch)
+}
+
+test "boolean vector arrays accept integers at the reflected width" {
+    assert uniform_count(NativeUniform { kind: 16, count: 3 }, .Int, 6)? == 2
+}
+
+test "a mat4 requires a matrix upload rather than a float slice" {
+    let result = try uniform_count(NativeUniform { kind: 13 }, .Float, 16)
+    assert result is .Err(.TypeMismatch)
+}
+
+test "reflected special types have the correct component counts" {
+    assert uniform_width(12) == 1
+    assert uniform_width(13) == 16
+}

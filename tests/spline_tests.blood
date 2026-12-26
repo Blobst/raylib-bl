@@ -1,0 +1,67 @@
+namespace raylib
+
+priv const P1: Vector2 = Vector2 { x: 1.25, y: -5.5 }
+priv const P2: Vector2 = Vector2 { x: 7.75, y: 3.0 }
+priv const P3: Vector2 = Vector2 { x: 8.0, y: 22.75 }
+priv const P4: Vector2 = Vector2 { x: -10.0, y: 5.5 }
+
+test "linear interpolation keeps fractional coordinates on both axes" {
+    provide { SplineMath } {
+        let p = SplineSegment.Linear(P1, P2).point(0.25)
+        assert p.x == 2.875 && p.y == -3.375
+    }
+}
+
+test "spline sampling extrapolates rather than clamping the parameter" {
+    provide { SplineMath } {
+        let p = SplineSegment.Linear(P1, P2).point(1.5)
+        assert p.x == 11.0 && p.y == 7.25
+    }
+}
+
+test "the cubic basis mixes all four controls" {
+    provide { SplineMath } {
+        let p = SplineSegment.Basis(P1, P2, P3, P4).point(0.25)
+        assert (p.x - 7.325521).abs() < 0.00001 && (p.y - 8.632161).abs() < 0.00001
+    }
+}
+
+test "Catmull Rom interpolates its middle two points" {
+    provide { SplineMath } {
+        let curve = SplineSegment.CatmullRom(P1, P2, P3, P4)
+        let start = curve.point(0.0)
+        let end = curve.point(1.0)
+        assert start.x == P2.x && start.y == P2.y && end.x == P3.x && end.y == P3.y
+    }
+}
+
+test "Catmull Rom uses the outer points for the tangent" {
+    provide { SplineMath } {
+        let p = SplineSegment.CatmullRom(P1, P2, P3, P4).point(0.25)
+        assert p.x == 8.6796875 && p.y == 8.013671875
+    }
+}
+
+test "a quadratic Bezier uses the middle point as the control" {
+    provide { SplineMath } {
+        let p = SplineSegment.QuadraticBezier(P1, P2, P3).point(0.25)
+        assert p.x == 4.109375 && p.y == -0.546875
+    }
+}
+
+test "a cubic Bezier keeps both controls in traversal order" {
+    provide { SplineMath } {
+        let p = SplineSegment.CubicBezier(P1, P2, P3, P4).point(0.25)
+        assert p.x == 4.765625 && p.y == 2.23046875
+    }
+}
+
+test "a quadratic sample preserves a negative zero beside a nonzero coordinate" {
+    provide { SplineMath } {
+        let a = Vector2 { x: 2.0, y: -0.0 }
+        let b = Vector2 { x: 8.0, y: -0.0 }
+        let c = Vector2 { x: -2.0, y: -0.0 }
+        let p = SplineSegment.QuadraticBezier(a, b, c).point(0.5)
+        assert p.x == 4.0 && p.y.to_bits() == 0x80000000
+    }
+}

@@ -1,0 +1,133 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Projection { Perspective, Orthographic }
+
+@derive(Copy, Eq)
+pub enum Camera3D.Mode { Free, Orbital, FirstPerson, ThirdPerson }
+
+@derive(Copy, Eq)
+pub enum Camera3D.Error { NonFinite, InvalidBasis, InvalidField, InvalidViewport, InvalidProjection }
+
+@derive(Copy)
+pub struct Camera3D {
+    pub position: Vector3 = Vector3 { z: 10.0 }
+    pub target: Vector3 = Vector3 {}
+    pub up: Vector3 = Vector3 { y: 1.0 }
+    pub fovy: f32 = 45.0
+    pub projection: Projection = .Perspective
+}
+
+@repr(C) @derive(Copy)
+priv struct NativeCamera3D {
+    position: Vector3 = Vector3 {}
+    target: Vector3 = Vector3 {}
+    up: Vector3 = Vector3 {}
+    fovy: f32 = 0.0
+    projection: i32 = 0
+}
+
+@repr(C)
+priv struct NativeView {
+    flat: Camera2D = Camera2D {}
+    space: NativeCamera3D = NativeCamera3D {}
+}
+
+/// Requires a finite, nondegenerate look-at basis. Perspective uses vertical degrees
+/// strictly between 0 and 180; orthographic uses a positive vertical span in world units.
+priv fn checked_camera3(camera: Camera3D) -> NativeCamera3D needs { CameraMath } fails { Camera3D.Error } {
+    if !finite_vector(camera.position) || !finite_vector(camera.target) || !finite_vector(camera.up) {
+        fail .NonFinite
+    }
+    if !camera.fovy.is_finite() || camera.fovy < std.f32.MIN_POSITIVE ||
+       (camera.projection == .Perspective && camera.fovy >= 180.0) { fail .InvalidField }
+    let raw = NativeCamera3D {
+        position: camera.position, target: camera.target, up: camera.up, fovy: camera.fovy
+        projection: if camera.projection == .Perspective { 0 } else { 1 }
+    }
+    if !CameraMath.basis(raw) { fail .InvalidBasis }
+    raw
+}
+
+/// Returns the view matrix only, not the projection. The target is on the negative Z axis
+/// in view space. A coincident target or an up vector parallel to the view fails.
+pub fn Camera3D.matrix(camera: Camera3D) -> Matrix needs { CameraMath } fails { Camera3D.Error } {
+    let result = Matrix.identity()
+    CameraMath.view_matrix(checked_camera3(camera)?, mut result)
+    for row in result.rows {
+        for value in row {
+            if !value.is_finite() { fail .NonFinite }
+        }
+    }
+    result
+}
+
+/// Projects into a positive-sized viewport with top-left origin. Does not clip offscreen
+/// or behind-camera points. A non-finite perspective divide fails with InvalidProjection.
+pub fn Camera3D.world_to_screen(camera: Camera3D, world: Vector3, viewport: Size) -> Vector2
+    needs { CameraMath } fails { Camera3D.Error } {
+    if viewport.width <= 0 || viewport.height <= 0 { fail .InvalidViewport }
+    if !finite_vector(world) { fail .NonFinite }
+    let out = Vector2 { x: 0.0, y: 0.0 }
+    CameraMath.project(checked_camera3(camera)?, world, viewport.width, viewport.height, mut out)
+    if !out.x.is_finite() || !out.y.is_finite() { fail .InvalidProjection }
+    out
+}
+
+/// Casts a unit ray through a top-left viewport coordinate. Perspective rays start at the
+/// eye; orthographic rays start on the near plane. No graphics context is needed. Zero-sized
+/// viewports and non-finite or collapsed unprojections fail rather than returning invalid rays.
+pub fn Camera3D.screen_to_world_ray(camera: Camera3D, screen: Vector2, viewport: Size) -> Ray
+    needs { CameraMath } fails { Camera3D.Error } {
+    if viewport.width <= 0 || viewport.height <= 0 { fail .InvalidViewport }
+    if !screen.x.is_finite() || !screen.y.is_finite() { fail .NonFinite }
+    let ray = Ray { position: Vector3 {}, direction: Vector3 {} }
+    CameraMath.pick(checked_camera3(camera)?, screen, viewport.width, viewport.height, mut ray)
+    if !finite_vector(ray.position) || !finite_vector(ray.direction) ||
+       (ray.direction.x == 0.0 && ray.direction.y == 0.0 && ray.direction.z == 0.0) { fail .InvalidProjection }
+    ray
+}
+
+/// Projects into the window's logical screen coordinates. For render targets use the
+/// camera method with the attachment's size instead.
+pub fn Window.world_to_screen(window: Window, camera: Camera3D, world: Vector3) -> Vector2
+    needs { CameraMath, WindowHost } fails { Camera3D.Error } {
+    camera.world_to_screen(world, window.screen_size())?
+}
+
+/// Casts from a logical screen position such as `window.mouse_position()`.
+/// Uses the window dimensions, not the resolution of an offscreen attachment.
+pub fn Window.screen_to_world_ray(window: Window, camera: Camera3D, screen: Vector2) -> Ray
+    needs { CameraMath, WindowHost } fails { Camera3D.Error } {
+    camera.screen_to_world_ray(screen, window.screen_size())?
+}
+
+/// Rechecks a controller result without mutating the caller's camera on failure.
+priv fn camera_result(original: Camera3D, raw: NativeCamera3D) -> Camera3D
+    needs { CameraMath } fails { Camera3D.Error } {
+    let result = Camera3D { position: raw.position, target: raw.target, up: raw.up,
+                            fovy: original.fovy, projection: original.projection }
+    let _valid = checked_camera3(result)?
+    result
+}
+
+/// Applies explicit movement (forward, right, up) and rotation (yaw, pitch, roll in degrees).
+/// Forward and right stay on the ground plane. Positive zoom increases target distance.
+/// Returns a checked camera without sampling input or multiplying by frame time.
+pub fn Camera3D.moved(camera: Camera3D, movement: Vector3, rotation: Vector3, zoom: f32) -> Camera3D
+    needs { CameraMath } fails { Camera3D.Error } {
+    if !finite_vector(movement) || !finite_vector(rotation) || !zoom.is_finite() { fail .NonFinite }
+    let raw = checked_camera3(camera)?
+    CameraMath.move_camera(mut raw, movement, rotation, zoom)
+    camera_result(camera, raw)?
+}
+
+/// Runs raylib's desktop camera controller using the last input poll and frame interval.
+/// Returns the updated camera, rejecting degenerate views before or after the update.
+pub fn Window.update_camera(window: Window, camera: Camera3D, mode: Camera3D.Mode) -> Camera3D
+    needs { Input, Timing, CameraMath } fails { Camera3D.Error } {
+    let raw = checked_camera3(camera)?
+    let code = match mode { .Free => 1i32, .Orbital => 2, .FirstPerson => 3, .ThirdPerson => 4 }
+    Input.update_camera(mut raw, code)
+    camera_result(camera, raw)?
+}

@@ -1,0 +1,30 @@
+namespace raylib
+
+test "monitor snapshot copies only the UTF-8 name before the unused tail" {
+    let bytes = [0xc3u8, 0xa9, 0xff]
+    let monitor = monitor_snapshot(NativeMonitor { length: 2 }, bytes)?
+    bytes[0] = 0
+    assert monitor.name == "é"
+}
+
+test "a malformed monitor name retains its failing byte offset" {
+    let result = try monitor_snapshot(NativeMonitor { length: 2 }, [65u8, 255])
+    assert result is .Err(std.Malformed { at: 1 })
+}
+
+test "a monitor name length beyond the buffer is rejected" {
+    let result = try monitor_snapshot(NativeMonitor { length: 4 }, [65u8])
+    assert result is .Err(std.Malformed { at: 1 })
+}
+
+test "monitor physical dimensions are not the pixel mode" {
+    let info = NativeMonitor { width: 1920, height: 1200, mm_width: 520, mm_height: 325 }
+    let m = monitor_snapshot(info, [])?
+    assert m.size == Size { width: 1920, height: 1200 }
+    assert m.physical_size_mm == Size { width: 520, height: 325 }
+}
+
+test "a disconnected output is distinct from a missing video mode" {
+    let result = try check_window(-2)
+    assert result is .Err(.InvalidMonitor)
+}

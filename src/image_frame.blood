@@ -1,0 +1,68 @@
+namespace raylib
+
+/// Flushes pending drawing and copies the full current render target into a new CPU image.
+/// Returns opaque, top-down RGBA8 pixels, independent of the current camera and clip.
+/// This can stall the GPU. It does not present, poll input or write a screenshot.
+pub fn Frame.capture(frame: Frame) -> Image needs { Graphics, Images, Diagnostics } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.capture(mut raw))?
+    Image { raw }
+}
+
+/// Bounds text before raylib converts byte lengths and glyph positions to signed integers.
+priv fn image_string(text: str) -> std.ffi.CStr needs { std.mem.Arena } fails { Image.Error, std.Malformed } {
+    if text.len() > 65536 { fail .TooLarge }
+    std.ffi.CStr.from_str(text)?
+}
+
+/// Creates a transparent image of built-in glyphs. The frame keeps the default font alive.
+/// Sizes below 10 become 10. Empty or newline-only text, unavailable fonts, strings over
+/// 65,536 bytes and oversized images fail. Embedded NUL reports its byte offset.
+pub fn Frame.text_image(frame: Frame, text: str, size: i32, color: Color) -> Image
+    needs { Graphics, Images } fails { Image.Error, std.Malformed } {
+    let raw = NativeImage {}
+    provide { std.mem.Arena } {
+        check_image(Images.text(mut raw, image_string(text)?, std.num.max(10, size), 0, color, false))?
+    }
+    Image { raw }
+}
+
+/// Creates a text image with 0–16,384 pixels of spacing before scaling the built-in font.
+/// Uses the same bounds and failures as `text_image`.
+pub fn Frame.spaced_text_image(frame: Frame, text: str, size: i32, spacing: i32, color: Color) -> Image
+    needs { Graphics, Images } fails { Image.Error, std.Malformed } {
+    let raw = NativeImage {}
+    provide { std.mem.Arena } {
+        check_image(Images.text(mut raw, image_string(text)?, std.num.max(10, size), spacing, color, true))?
+    }
+    Image { raw }
+}
+
+/// Draws built-in text into a CPU image with one pixel of spacing before scaling.
+/// The frame supplies the font, not the drawing target. Uses `Frame.text_image` limits.
+pub fn Image.draw_text(mut image: Image, frame: Frame, text: str, x: i32, y: i32, size: i32, color: Color)
+    needs { Images, Graphics } fails { Image.Error, std.Malformed } {
+    provide { std.mem.Arena } {
+        check_image(Images.label(mut image.raw, image_string(text)?, x, y, std.num.max(10, size), 1, color, false))?
+    }
+}
+
+/// Draws built-in text with explicit spacing before scaling. Uses `Frame.spaced_text_image` limits.
+pub fn Image.draw_spaced_text(mut image: Image, frame: Frame, text: str, x: i32, y: i32,
+                              size: i32, spacing: i32, color: Color)
+    needs { Images, Graphics } fails { Image.Error, std.Malformed } {
+    provide { std.mem.Arena } {
+        check_image(Images.label(mut image.raw, image_string(text)?, x, y, std.num.max(10, size), spacing, color, true))?
+    }
+}
+
+/// Rotates built-in text clockwise about its top left using a temporary text image.
+/// Fails on invalid transforms or any `text_image` error.
+pub fn Image.draw_rotated_text(mut image: Image, frame: Frame, text: str, position: Vector2,
+                               rotation: f32, size: i32, color: Color)
+    needs { Images, Graphics } fails { Image.Error, std.Malformed } {
+    // ImageDrawTextPro is empty in raylib 6.2.
+    let label = frame.text_image(text, size, color)?
+    defer Image.close(move label)
+    image.draw_transformed_image(label, position, rotation, 1.0, WHITE)?
+}

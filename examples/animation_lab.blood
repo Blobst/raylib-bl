@@ -1,0 +1,140 @@
+namespace examples.animation_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 156, b: 115 }
+priv const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+priv const PANEL: raylib.ClipRect = raylib.ClipRect { x: 32, y: 80, width: 832, height: 372 }
+priv const CAMERA: raylib.Camera3D = raylib.Camera3D {
+    position: raylib.Vector3 { y: 12.0 }
+    up: raylib.Vector3 { z: -1.0 }
+    projection: .Orthographic
+    fovy: 10.0
+}
+
+/// Draws a notched lily pad and its reflection in screen coordinates.
+priv fn lily(frame: raylib.Frame, x: f32, y: f32, size: f32, angle: f32) needs { raylib.Graphics } {
+    let center = raylib.Vector2 { x, y }
+    let arc = raylib.Arc { start_angle: angle, end_angle: angle + 330.0 }
+    frame.draw_circle_sector(raylib.Vector2 { x: x + 3.0, y: y + 7.0 }, size, arc, raylib.Color { r: 9, g: 81, b: 96 })
+    frame.draw_circle_sector(center, size, arc, raylib.Color { r: 42, g: 178, b: 135 })
+    frame.draw_circle_sector(center, size, raylib.Arc { start_angle: angle, end_angle: angle + 142.0 },
+                             raylib.Color { r: 93, g: 209, b: 142 })
+    frame.draw_ring(center, size - 3.0, size, arc, raylib.Color { r: 173, g: 235, b: 148 })
+}
+
+/// Frames the swimmer with lily pads, ripples and a water lily.
+priv fn pond(frame: raylib.Frame) needs { raylib.Graphics } {
+    frame.draw_vertical_gradient(32, 80, 832, 372, raylib.Color { r: 26, g: 72, b: 112 },
+                                 raylib.Color { r: 23, g: 162, b: 172 })
+    for i in 0i32..40 {
+        let center = raylib.Vector2 { x: (42 + (i * 389) % 810).to_f32(), y: (100 + (i * 103) % 335).to_f32() }
+        frame.draw_ellipse(center, (8 + i % 4 * 4).to_f32(), 2.0, raylib.Color { r: 157, g: 242, b: 249, a: 57 })
+    }
+    for i in 0i32..4 {
+        let radius = 57.0 + 27.0 * i.to_f32()
+        frame.draw_ring(raylib.Vector2 { x: 101.0, y: 125.0 }, radius, radius + 1.5,
+                        raylib.Arc {}, raylib.Color { r: 150, g: 235, b: 215, a: 98 })
+    }
+    lily(frame, 64.0, 107.0, 69.0, 36.0)
+    lily(frame, 145.0, 136.0, 43.0, 92.0)
+    lily(frame, 766.0, 448.0, 52.0, 285.0)
+    lily(frame, 848.0, 418.0, 69.0, 230.0)
+    lily(frame, 829.0, 118.0, 26.0, 190.0)
+    for i in 0i32..8 {
+        let angle = i.to_f32() * 0.7853982
+        let petal = raylib.Vector2 { x: 101.0 + angle.cos() * 20.0, y: 125.0 + angle.sin() * 20.0 }
+        frame.draw_circle(petal, 11.0, raylib.Color { r: 255, g: 183, b: 204 })
+    }
+    frame.draw_circle(raylib.Vector2 { x: 101.0, y: 125.0 }, 19.0, raylib.WHITE)
+    frame.draw_circle(raylib.Vector2 { x: 101.0, y: 125.0 }, 10.0, raylib.GOLD)
+}
+
+/// Projects the posed joints of this head-to-tail chain over the skinned mesh.
+priv fn spine(frame: raylib.Frame, model: raylib.Model) needs { raylib.Graphics, raylib.Meshes, raylib.CameraMath }
+    fails { raylib.Camera3D.Error, std.Malformed } {
+    let previous = raylib.Vector2 { x: 0.0, y: 0.0 }
+    for i in 0..model.bone_count() {
+        if model.bone(i)? is .Some(bone) {
+            let point = raylib.Vector3 {}.transformed(bone.transform)
+            let center = CAMERA.world_to_screen(point, raylib.Size { width: 896, height: 544 })?
+            if i > 0 {
+                let link = raylib.Segment { start: previous, end: center }
+                frame.draw_thick_line(link, 7.0, INK)
+                frame.draw_thick_line(link, 3.0, MINT)
+            }
+            frame.draw_circle(center, 8.0, INK)
+            frame.draw_circle(center, 5.0, MINT)
+            previous = center
+        }
+    }
+}
+
+/// Draws the posed model and a second, offset copy for its shadow.
+priv fn draw(frame: raylib.Frame, koi: raylib.GpuModel, shades: [raylib.Material], amount: f32, bones: bool, paused: bool)
+    needs { raylib.Graphics, raylib.CameraMath, raylib.Meshes, raylib.ColorMath, raylib.Diagnostics }
+    fails { raylib.Camera3D.Error, raylib.Material.Error, raylib.Frame.TextError, std.Malformed } {
+    frame.clear(INK)
+    frame.with_clip(PANEL) { panel =>
+        pond(panel)
+        panel.with_3d(CAMERA) { scene =>
+            let shadow = raylib.Matrix.translation(raylib.Vector3 { x: -0.2, y: -3.0, z: 0.41 })
+            scene.draw_model_materials(koi, shadow, shades)?
+            scene.draw_model(koi, raylib.Matrix.identity(), raylib.WHITE)?
+        }?
+        if bones { spine(panel, koi.model())? }
+    }?
+    frame.draw_text("Animation Lab", 32, 22, 36, raylib.WHITE)?
+    frame.draw_text(if paused { "Paused" } else { "Playing" }, 332, 30, 20, FAINT)?
+    frame.draw_text("Glide", 500, 30, 20, MINT)?
+    frame.draw_rectangle_at(576, 37, 192, 6, FAINT)
+    frame.draw_circle(raylib.Vector2 { x: 576.0 + 192.0 * amount, y: 40.0 }, 10.0, raylib.GOLD)
+    frame.draw_text("Dash", 799, 30, 20, PEACH)?
+    frame.draw_text("A / D   Blend", 32, 484, 20, MINT)?
+    frame.draw_text(if bones { "B   Hide bones" } else { "B   Show bones" }, 246, 484, 20, PEACH)?
+    frame.draw_text(if paused { "Space   Resume" } else { "Space   Pause" }, 496, 484, 20, raylib.GOLD)?
+    frame.draw_text("R   Reset", 764, 484, 20, raylib.WHITE)?
+}
+
+/// Keeps both two-second clips in phase while crossfading between them.
+priv fn swim(mut koi: raylib.GpuModel, seconds: f32, amount: f32)
+    needs { raylib.Meshes, raylib.Graphics, raylib.Diagnostics } fails { raylib.ModelPose.Error } {
+    let first = raylib.AnimationSample { clip: 0, seconds }
+    let second = raylib.AnimationSample { clip: 1, seconds }
+    koi.set_pose(.Blend { first, second, amount })?
+}
+
+/// Loads the two swim clips and the skin from one GLB. Run from the repository root.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.ScreenshotError, raylib.Frame.TextError,
+                      raylib.Camera3D.Error, raylib.Model.Error, raylib.ModelPose.Error, raylib.Mesh.Error,
+                      raylib.Texture.Error, raylib.Image.Error, raylib.Material.Error, std.Malformed, std.sys.IoError } {
+    provide { raylib.Desktop, std.sys.Host } {
+        let window = raylib.Window.open(896, 544, "raylib • animation lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let model = raylib.Model.load("examples/assets/koi.glb")?
+        let koi = window.textures.take_model(move model)?
+        defer raylib.GpuModel.close(move koi)
+        let shades = Vec.new<raylib.Material>()
+        for i in 0..koi.model().material_count() {
+            shades.push(raylib.Material { tint: raylib.Color { r: 11, g: 71, b: 93 } })
+        }
+        let seconds = 0.0f32
+        let amount = 0.25f32
+        let bones = false
+        let paused = false
+        while !window.should_close() {
+            let dt = window.frame_time()
+            if window.is_key_pressed(.Space) { paused = !paused }
+            if window.is_key_pressed(.B) { bones = !bones }
+            if window.is_key_down(.A) { amount = std.num.max(0.0, amount - dt) }
+            if window.is_key_down(.D) { amount = std.num.min(1.0, amount + dt) }
+            if !paused { seconds = (seconds + dt) % 2.0 }
+            if window.is_key_pressed(.R) { seconds = 0.0; amount = 0.25; paused = false; bones = false }
+            swim(mut koi, seconds, amount)?
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            draw(frame, koi, shades, amount, bones, paused)?
+        }
+    }
+}

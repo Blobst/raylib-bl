@@ -1,0 +1,172 @@
+namespace raylib
+
+@repr(C)
+priv struct NativeInputState { bytes: [u8; 4096] = [0u8; 4096] }
+
+@repr(C) @derive(Copy)
+priv struct NativeInputEvent {
+    frame: i32 = 0, kind: i32 = 0, a: i32 = 0, b: i32 = 0, c: i32 = 0, d: i32 = 0
+}
+
+@derive(Copy, Eq)
+pub enum InputEvent {
+    KeyState { key: KeyPress, down: bool }
+    MouseState { button: MouseButton, down: bool }
+    MouseButton8(bool)
+    MousePosition { x: i32, y: i32 }
+    Wheel { x: i32, y: i32 }
+    GamepadConnection { slot: i32, connected: bool }
+    GamepadState { slot: i32, button: GamepadButton, down: bool }
+    GamepadMotion { slot: i32, axis: GamepadAxis, value: i32 }
+    TouchState { index: i32, down: bool }
+    TouchPosition { index: i32, x: i32, y: i32 }
+    Recognition(Gesture)
+}
+
+@derive(Copy, Eq)
+pub struct RecordedInput { pub frame: i32, pub event: InputEvent }
+
+pub struct InputRecording { priv frames: i32, priv events: Vec<NativeInputEvent> }
+
+pub struct InputRecorder {
+    priv recording: InputRecording
+    priv history: NativeInputState
+    priv scratch: Vec<NativeInputEvent>
+}
+
+pub struct InputReplay {
+    priv recording: view InputRecording
+    priv history: NativeInputState
+    priv frame: i32
+    priv cursor: u64
+}
+
+@derive(Copy, Eq)
+pub enum InputRecording.Error { Full, InvalidData, UnsupportedEvent, InvalidParameter, InvalidFrame }
+
+/// Decodes only state events implemented by raylib. Rejects unused parameters, out-of-bounds
+/// indices, window changes, screenshots and timing actions before an event enters a recording.
+priv fn input_event(e: NativeInputEvent) -> InputEvent fails { InputRecording.Error } {
+    if e.d != 0 || (e.c != 0 && e.kind != 13 && e.kind != 16) { fail .InvalidParameter }
+    if e.b != 0 && (e.kind < 7 || e.kind == 9 || e.kind == 10 || e.kind == 14 || e.kind == 15 || e.kind == 17) {
+        fail .InvalidParameter
+    }
+    if e.kind >= 9 && e.kind <= 13 && (e.a < 0 || e.a >= GAMEPAD_SLOTS) { fail .InvalidParameter }
+    if e.kind >= 14 && e.kind <= 16 && (e.a < 0 || e.a >= 8) { fail .InvalidParameter }
+    match e.kind {
+        1 | 2 => {
+            if e.a <= 0 || e.a >= 512 { fail .InvalidParameter }
+            let .Some(key) = decode_key_press(e.a) else { fail .InvalidParameter }
+            .KeyState { key, down: e.kind == 2 }
+        },
+        5 | 6 => {
+            let button: MouseButton = match e.a {
+                0 => .Left, 1 => .Right, 2 => .Middle, 3 => .Side, 4 => .Extra, 5 => .Forward, 6 => .Back,
+                7 => return .MouseButton8(e.kind == 6), _ => fail .InvalidParameter,
+            }
+            .MouseState { button, down: e.kind == 6 }
+        },
+        7 => .MousePosition { x: e.a, y: e.b },
+        8 => .Wheel { x: e.a, y: e.b },
+        9 | 10 => .GamepadConnection { slot: e.a, connected: e.kind == 9 },
+        11 | 12 => {
+            let .Some(button) = gamepad_button(e.b) else { fail .InvalidParameter }
+            .GamepadState { slot: e.a, button, down: e.kind == 12 }
+        },
+        13 => {
+            if e.c < -32768 || e.c > 32768 { fail .InvalidParameter }
+            let axis: GamepadAxis = match e.b {
+                0 => .LeftX, 1 => .LeftY, 2 => .RightX, 3 => .RightY,
+                4 => .LeftTrigger, 5 => .RightTrigger, _ => fail .InvalidParameter,
+            }
+            .GamepadMotion { slot: e.a, axis, value: e.c }
+        },
+        14 | 15 => .TouchState { index: e.a, down: e.kind == 15 },
+        16 => .TouchPosition { index: e.a, x: e.b, y: e.c },
+        17 => {
+            let .Some(gesture) = detected_gesture(e.a) else { fail .InvalidParameter }
+            .Recognition(gesture)
+        },
+        _ => fail .UnsupportedEvent,
+    }
+}
+
+/// Starts an independent, zero-based recording. Nothing is bound to the window between
+/// samples. Drop the recorder to cancel or call `InputRecorder.finish` to keep its data.
+pub fn InputRecorder.new() -> InputRecorder {
+    InputRecorder {
+        recording: InputRecording { frames: 0, events: Vec.new<NativeInputEvent>() },
+        history: NativeInputState {}, scratch: Vec.filled(704, NativeInputEvent {}),
+    }
+}
+
+/// Appends one complete sample or leaves the timeline unchanged on failure.
+priv fn append_input(mut recording: InputRecording, events: [NativeInputEvent]) fails { InputRecording.Error } {
+    if recording.frames == 2147483647 || recording.events.len() + events.len() > 16384 { fail .Full }
+    for e in events {
+        if e.frame != recording.frames { fail .InvalidFrame }
+        let _checked = input_event(e)?
+    }
+    for e in events { recording.events.push(e) }
+    recording.frames += 1
+}
+
+/// Samples the cached input once, normally before `begin_frame`. Idle calls count as frames.
+/// Held buttons repeat; positions and wheel deltas truncate toward zero, axes use units of
+/// 1/32768. Does not consume text or key queues. A full 16,384-event list or an invalid
+/// native value fails without committing any part of this frame.
+pub fn InputRecorder.capture(mut recorder: InputRecorder, window: Window)
+    needs { Input } fails { InputRecording.Error } {
+    let sample = NativeInputState {}
+    let n = Input.record(recorder.recording.frames, recorder.history, mut sample, mut recorder.scratch)
+    if n < 0 { fail .InvalidParameter }
+    append_input(mut recorder.recording, recorder.scratch[..n.to_u64()])?
+    recorder.history = move sample
+}
+
+/// Stops collecting input and transfers the complete timeline to the caller.
+pub fn InputRecorder.finish(move recorder: InputRecorder) -> InputRecording {
+    move recorder.recording
+}
+
+/// Returns the number of samples, including empty and trailing idle frames.
+pub fn InputRecording.frame_count(recording: InputRecording) -> i32 { recording.frames }
+
+/// Returns the number of events, not the number of frames.
+pub fn InputRecording.event_count(recording: InputRecording) -> u64 { recording.events.len() }
+
+/// Reads one typed event in playback order, or None past the last event.
+pub fn InputRecording.event(recording: InputRecording, index: u64) -> Option<RecordedInput> {
+    if index >= recording.events.len() { return .None }
+    let e = recording.events[index]
+    let event = input_event(e) ?? return .None
+    .Some(RecordedInput { frame: e.frame, event })
+}
+
+/// Starts a new cursor borrowing the recording. Multiple cursors advance independently.
+pub fn InputRecording.replay(recording: InputRecording) -> InputReplay from { recording } {
+    InputReplay { recording, history: NativeInputState {}, frame: 0, cursor: 0 }
+}
+
+/// Returns the zero-based index of the next sample, or the duration at the end.
+pub fn InputReplay.position(player: InputReplay) -> i32 { player.frame }
+
+/// Runs `read` once with the next recorded input state. At the end returns false without
+/// calling `read`. The sample is consumed even if `read` fails. Live input is restored on
+/// every exit, before another frame can be presented. No OS input or window actions are sent.
+/// Uses current mouse transforms and gesture filters. Text, repeats, hardware metadata,
+/// gesture timing and vectors are not recorded. The caller controls playback speed.
+pub fn InputReplay.next(mut player: InputReplay, window: Window, read: |Window| -> () fails E) -> bool
+    needs { Input } fails E {
+    if player.frame >= player.recording.frames { return false }
+    let start = player.cursor
+    while player.cursor < player.recording.events.len() && player.recording.events[player.cursor].frame == player.frame {
+        player.cursor += 1
+    }
+    player.frame += 1
+    let saved = NativeInputState {}
+    Input.replay(mut player.history, mut saved, player.recording.events[start..player.cursor])
+    defer Input.restore(saved)
+    read(window)?
+    true
+}

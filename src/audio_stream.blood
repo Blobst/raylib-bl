@@ -1,0 +1,88 @@
+namespace raylib
+
+pub linear struct AudioStream { priv raw: NativeStream, priv device: view AudioDevice, priv capacity: u32 }
+
+/// Allocates a double-buffered float stream, mono or stereo at 8–192 kHz.
+/// Call `play` before feeding data. Close with `AudioStream.close` before releasing the device.
+pub fn AudioDevice.stream(device: AudioDevice, rate: u32, channels: u32) -> AudioStream
+    needs { Playback } fails { AudioError } {
+    let raw = NativeStream {}
+    let capacity = 0u32
+    check_audio(Playback.stream(mut raw, rate, channels, mut capacity))?
+    AudioStream { raw, device, capacity }
+}
+
+/// Removes the stream from the mixer and frees both buffers.
+pub fn AudioStream.close(move stream: AudioStream) needs { Playback } {
+    let AudioStream { raw, device, capacity } = move stream
+    Playback.stream_close(raw)
+}
+
+/// Returns the maximum number of complete frames accepted by one `update` call.
+pub fn AudioStream.buffer_frames(stream: AudioStream) -> u32 { stream.capacity }
+
+/// Returns the channel count required for each frame.
+pub fn AudioStream.channels(stream: AudioStream) -> u32 { stream.raw.channels }
+
+/// Returns the stream input rate, independent of device resampling.
+pub fn AudioStream.sample_rate(stream: AudioStream) -> u32 { stream.raw.rate }
+
+/// Returns whether at least one half-buffer is ready for refilling.
+pub fn AudioStream.needs_data(stream: AudioStream) -> bool needs { Playback } {
+    Playback.stream_processed(stream.raw)
+}
+
+/// Copies one nonempty block of interleaved floats in -1 to 1. Short blocks are padded with silence.
+/// Fails with `NotStarted` before play. Rejects partial frames and oversized blocks; `BufferFull` means neither half is free.
+pub fn AudioStream.update(stream: AudioStream, samples: [f32]) needs { Playback } fails { AudioError } {
+    check_audio(Playback.stream_update(stream.raw, samples))?
+}
+
+/// Starts playback with two empty buffers, discarding any queued data. Refill with `update`.
+pub fn AudioStream.play(stream: AudioStream) needs { Playback } {
+    Playback.stream_play(stream.raw)
+}
+
+/// Pauses playback without discarding the current position.
+pub fn AudioStream.pause(stream: AudioStream) needs { Playback } {
+    Playback.stream_pause(stream.raw)
+}
+
+/// Resumes a paused voice. Does not restart a stopped voice.
+pub fn AudioStream.resume(stream: AudioStream) needs { Playback } {
+    Playback.stream_resume(stream.raw)
+}
+
+/// Stops and rewinds playback, discarding queued data.
+pub fn AudioStream.stop(stream: AudioStream) needs { Playback } {
+    Playback.stream_stop(stream.raw)
+}
+
+/// Returns true only while playing and not paused.
+pub fn AudioStream.is_playing(stream: AudioStream) -> bool needs { Playback } {
+    Playback.stream_playing(stream.raw)
+}
+
+/// Sets gain from zero (silent) to one (full volume).
+pub fn AudioStream.set_volume(stream: AudioStream, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, 0.0, 1.0)?
+    Playback.stream_volume(stream.raw, value)
+}
+
+/// Sets a playback speed multiplier between 0.25 and 4, changing pitch and speed together.
+pub fn AudioStream.set_pitch(stream: AudioStream, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, 0.25, 4.0)?
+    Playback.stream_pitch(stream.raw, value)
+}
+
+/// Sets stereo pan from -1 (left) through zero (center) to 1 (right).
+pub fn AudioStream.set_pan(stream: AudioStream, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, -1.0, 1.0)?
+    Playback.stream_pan(stream.raw, value)
+}
+
+/// Folds stereo to mono before panning, without changing stored samples. Disabled by default.
+/// Enabling may fail to allocate the native processor; closing the voice automatically detaches it.
+pub fn AudioStream.set_mono(stream: AudioStream, enabled: bool) needs { Playback } fails { AudioError } {
+    check_audio(Playback.mono(stream.raw, enabled))?
+}

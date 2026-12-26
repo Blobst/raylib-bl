@@ -1,0 +1,66 @@
+namespace raylib
+
+test "the null device has a live stereo mixer without a window" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        assert device.sample_rate() > 0
+        device.set_volume(0.375)?
+        assert device.volume() == 0.375
+    }
+}
+
+test "a failed second open does not close the first device" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let status = try {
+            let extra = AudioDevice.open_silent()?
+            AudioDevice.close(move extra)
+            false
+        } catch { AudioError.AlreadyOpen => true, _ => ? }
+        assert status
+        assert device.volume() == 1.0
+    }
+}
+
+test "device close clears readiness before another open" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        assert AudioDevice.is_open()
+        AudioDevice.close(move device)
+        assert !AudioDevice.is_open()
+    }
+}
+
+test "invalid master gain leaves the prior setting intact" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        device.set_volume(0.25)?
+        let result = try device.set_volume(std.f32.NAN)
+        assert result is .Err(.InvalidArgument)
+        assert device.volume() == 0.25
+    }
+}
+
+test "enabling and disabling an idle peak meter is idempotent" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        device.set_meter_enabled(true)?
+        device.set_meter_enabled(true)?
+        device.set_meter_enabled(false)?
+        let levels = device.take_peaks()
+        assert levels.left == 0.0 && levels.right == 0.0
+    }
+}
+
+test "stream size cannot overflow the native double buffer" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let result = try device.set_stream_buffer_size(2147483647)
+        assert result is .Err(.InvalidArgument)
+    }
+}

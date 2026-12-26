@@ -1,0 +1,129 @@
+namespace tools
+
+@derive(std.Json)
+priv struct Signature { name: str, kind: str, sig: str, doc: Option<str> = .None }
+@derive(std.Json)
+priv struct Inventory { sigs: Vec<Signature>, skipped: u64 }
+@derive(std.Json)
+priv struct Definition { name: str, text: str }
+@derive(std.Json)
+priv struct Definitions { items: Vec<Definition> }
+
+priv const BASELINE: str = "api/raylib.txt"
+
+/// Reconstructs complete types, defaults and constants that are abbreviated in `blood map`.
+priv fn declarations() -> Vec<str> needs { std.sys.Process }
+    fails { std.sys.IoError, Rejected, std.json.Bad } {
+    let info = std.json.decode<Inventory>(run(["blood", "--json", "map", "--sig", "--docs", "raylib.*"])?)?
+    require(info.skipped == 0 && !info.sigs.is_empty(), "Incomplete API inventory")?
+    let names = Vec.new<str>()
+    let rows = Map.new<str, str>()
+    let expanded: Vec<str> = ["struct", "enum", "bundle", "const"]
+    let show: Vec<str> = ["blood", "--json", "show"]
+    for item in info.sigs {
+        require(!rows.contains(item.name), "Duplicate declaration: ${item.name}")?
+        if item.kind == "fn" {
+            require(!(item.doc ?? "").is_empty(), "Missing public documentation: ${item.name}")?
+        }
+        names.push(item.name.clone())
+        if expanded.contains(item.kind) {
+            show.push(item.name.clone())
+            rows.insert(item.name.clone(), "")
+        } else { rows.insert(item.name.clone(), item.sig.clone()) }
+    }
+    let details = std.json.decode<Definitions>(run(show)?)?
+    for item in details.items {
+        require(rows.lookup(item.name) == .Some(""), "Unexpected definition: ${item.name}")?
+        let lines = Vec.new<str>()
+        for line in item.text.lines() {
+            if !line.starts_with("namespace ") && !line.trim().starts_with("//") { lines.push(line.trim()) }
+        }
+        rows.insert(item.name.clone(), std.text.join(lines, " "))
+    }
+    names.sort()
+    let result = Vec.new<str>()
+    for name in names {
+        let line = rows.lookup(name) ?? ""
+        require(!line.is_empty(), "Missing definition: $name")?
+        result.push(move line)
+    }
+    move result
+}
+
+/// Reads the wrapper version from the package manifest.
+priv fn wrapper_version(manifest: str) -> str fails { Rejected } {
+    split_field(split_field(manifest, "version: \"")?.after, "\"")?.before
+}
+
+/// Checks the public version constants against the manifest and pristine upstream header.
+priv fn check_versions(manifest: str) needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, Rejected } {
+    let version = wrapper_version(manifest)?
+    let makefile = std.sys.Fs.read_text("Makefile")?
+    let pin = split_field(split_field(makefile, "\nRAYLIB_COMMIT := ")?.after, "\n")?.before
+    let header = std.sys.Fs.read_text(".native/upstream/$pin/src/raylib.h")?
+    let define = split_field(header, "\n#define RAYLIB_VERSION ")?.after
+    let upstream = split_field(split_field(define, "\"")?.after, "\"")?.before
+    let constants = std.sys.Fs.read_text("src/version.blood")?.lines()
+    require(constants.contains("pub const VERSION: str = \"$version\""), "Expected raylib.VERSION = $version")?
+    require(constants.contains("pub const UPSTREAM_VERSION: str = \"$upstream\""), "Expected raylib.UPSTREAM_VERSION = $upstream")?
+    let readme = std.sys.Fs.read_text("README.md")?
+    require(readme.contains("raylib-bl **$version** targets [raylib **$upstream**]"), "Update README versions")?
+    report("raylib-bl $version / raylib $upstream\n")?
+}
+
+/// Compares private imports with the manifest allowlist and the selected archive.
+priv fn check_native(manifest: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, Rejected } {
+    let symbols = split_field(split_field(manifest, "symbols: [")?.after, "]")?.before.split("\"")
+    let allowed = Set.new<str>()
+    for i in 0..symbols.len() {
+        if i % 2 == 1 { require(allowed.insert(symbols[i].clone()), "Duplicate FFI symbol: ${symbols[i]}")? }
+    }
+    let imports = Set.new<str>()
+    for raw in std.sys.Fs.read_text("src/services.blood")?.lines() {
+        let line = raw.trim()
+        require(!line.starts_with("fn ") && !line.starts_with("pub fn "), "Native operations must be private: $line")?
+        if line.ends_with("\";") && !line.starts_with("//") {
+            let symbol = split_field(split_field(line, "= \"")?.after, "\";")?.before
+            require(allowed.contains(symbol), "Unlisted native import: $symbol")?
+            let _ = imports.insert(move symbol)
+        }
+    }
+    require(!imports.is_empty(), "Missing native imports")?
+    let defined = Set.new<str>()
+    for line in run(["nm", "-g", "--defined-only", ".native/libraylib_bl.a"])?.lines() {
+        let fields = std.text.split_whitespace(line)
+        if fields.len() == 3 && (fields[1] == "T" || fields[1] == "W") { let _ = defined.insert(fields[2].clone()) }
+    }
+    for name in allowed.items_view() {
+        require(imports.contains(name), "Unused FFI symbol: $name")?
+        require(defined.contains(name), "Missing native function: $name")?
+    }
+    report("${imports.len()} native imports verified\n")?
+}
+
+/// Produces a unified diff on mismatch. Only an explicit review update writes the baseline.
+priv fn check_api(update: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Rejected } {
+    let manifest = std.sys.Fs.read_text("package.blood")?
+    check_versions(manifest)?
+    check_native(manifest)?
+    let rows = declarations()?
+    let current = std.text.join(rows, "\n")
+    current.push("\n")
+    if update { std.sys.write_text(BASELINE, current)? }
+    if std.sys.Fs.read_text(BASELINE)? != current {
+        let temp = std.r#test.TempDir.with_prefix("raylib-api")?
+        defer std.r#test.TempDir.close(move temp)?
+        let path = temp.join("current.txt")?
+        std.sys.write_text(path, current)?
+        let cmd = std.sys.argv_command(["git", "diff", "--no-index", BASELINE, path])
+        cmd.stdout = .Capture
+        cmd.stderr = .Inherit
+        let diff = std.sys.Process.run_status(cmd)?
+        report(diff.stdout)?
+        fail Rejected { message: "Review the API diff before running make update-api" }
+    }
+    report("${rows.len()} declarations match $BASELINE\n")?
+}

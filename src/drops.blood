@@ -1,0 +1,61 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Window.DropError { Timeout, Transfer, TooLarge, Allocation, InvalidUri, NotLocal }
+
+/// Accepts local, absolute file URIs. Decode exactly once, without interpreting '+' as a space.
+priv fn dropped_path(uri: [u8]) -> std.path.OsPath fails { Window.DropError } {
+    if uri.len() < 6 || !std.bytes.eq_ignore_ascii_case(uri, 0, 6, "file:/") { fail .NotLocal }
+    let start = 5u64
+    if uri.len() >= 7 && uri[6] == '/' {
+        start = std.bytes.find_byte(uri, 7, uri.len(), '/')
+        if start == uri.len() { fail .InvalidUri }
+        if start != 7 && !std.bytes.eq_ignore_ascii_case(uri, 7, start, "localhost") { fail .NotLocal }
+    }
+    for byte in uri[start..] {
+        if byte < 32 || byte == 127 || byte == '#' || byte == '?' { fail .InvalidUri }
+    }
+    let raw = try { std.enc.percent_decode_bytes(uri[start..])? } catch { std.Malformed { .. } => fail .InvalidUri }
+    let path = std.path.OsPath.from_owned_bytes(std.bytes.Bytes.from_vec(move raw))
+    if path.has_nul() { fail .InvalidUri }
+    path
+}
+
+/// Parses a whole text/uri-list transfer or rejects the batch without exposing a prefix.
+priv fn dropped_files(data: [u8]) -> Vec<std.path.OsPath> fails { Window.DropError } {
+    let files = Vec.new<std.path.OsPath>()
+    let at = 0u64
+    while at < data.len() {
+        let start = at
+        let end = std.bytes.next_line(data, mut at)
+        if start == end || data[start] == '#' { continue }
+        if files.len() == 16384 { fail .TooLarge }
+        let path = dropped_path(data[start..end])?
+        files.push(move path)
+    }
+    files
+}
+
+/// Returns whether a file drop or transfer error is waiting. Does not consume it.
+pub fn Window.has_dropped_files(window: Window) -> bool needs { Input } {
+    Input.drop_pending()
+}
+
+/// Takes the latest desktop drop once, returning an empty vector if none is pending.
+/// Paths own their original Linux bytes, including non-UTF-8 names. No file is opened.
+/// A new drop replaces any unread batch. Errors consume the batch too. Only local file URIs
+/// are accepted, up to 16 MiB and 16,384 paths. Wayland reads time out after one second.
+pub fn Window.take_dropped_files(mut window: Window) -> Vec<std.path.OsPath>
+    needs { Input } fails { Window.DropError } {
+    let size = Input.drop_size()
+    match size {
+        0 => return Vec.new<std.path.OsPath>(),
+        -7 => fail .Allocation,
+        -10 => fail .Timeout,
+        -12 => fail .TooLarge,
+        n => { if n < 0 { fail .Transfer } },
+    }
+    let data = Vec.filled(size.to_u64(), 0u8)
+    Input.drop_take(mut data)
+    dropped_files(data)?
+}

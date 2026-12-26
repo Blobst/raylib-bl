@@ -1,0 +1,154 @@
+namespace raylib
+
+/// Replaces every pixel in the base level. Drawing discards derived mipmaps.
+/// Primitives write colors directly, without alpha blending. Use `draw_image` for source-over.
+pub fn Image.clear(mut image: Image, color: Color) needs { Images } {
+    Images.clear(mut image.raw, color)
+}
+
+/// Writes an integer pixel. Outside coordinates are clipped.
+pub fn Image.draw_pixel_at(mut image: Image, x: i32, y: i32, color: Color) needs { Images } {
+    Images.draw_pixel_at(mut image.raw, x, y, color)
+}
+
+/// Truncates the coordinates toward zero and writes one pixel.
+pub fn Image.draw_pixel(mut image: Image, position: Vector2, color: Color) needs { Images } {
+    Images.draw_pixel(mut image.raw, position, color)
+}
+
+/// Rasterizes a one-pixel line between integer endpoints.
+/// Image drawing skips invalid geometry and coordinates outside -16,384..16,384.
+pub fn Image.draw_line_at(mut image: Image, x1: i32, y1: i32, x2: i32, y2: i32, color: Color) needs { Images } {
+    Images.draw_line_at(mut image.raw, x1, y1, x2, y2, color)
+}
+
+/// Draws a thin line using raylib’s rounded vector endpoints.
+pub fn Image.draw_line(mut image: Image, line: Segment, color: Color) needs { Images } {
+    Images.draw_line(mut image.raw, line.start, line.end, color)
+}
+
+/// Draws parallel strokes for a line 1 to 16,384 pixels wide.
+pub fn Image.draw_thick_line(mut image: Image, line: Segment, thickness: i32, color: Color) needs { Images } {
+    Images.draw_thick_line(mut image.raw, line.start, line.end, thickness, color)
+}
+
+/// Connects at least two borrowed vertices without closing the path.
+pub fn Image.draw_line_strip(mut image: Image, points: [Vector2], color: Color) needs { Images } {
+    Images.draw_line_strip(mut image.raw, points, color)
+}
+
+/// Fills a triangle of either winding.
+/// Triangle coordinates outside -8,192..16,384 are skipped.
+pub fn Image.draw_triangle(mut image: Image, triangle: Triangle, color: Color) needs { Images } {
+    Images.draw_triangle(mut image.raw, triangle.a, triangle.b, triangle.c, color)
+}
+
+/// Interpolates the vertex colors of a nondegenerate triangle.
+/// Triangle coordinates outside -8,192..16,384 are skipped.
+pub fn Image.draw_triangle_gradient(mut image: Image, triangle: Triangle, first: Color, second: Color, third: Color) needs { Images } {
+    Images.draw_triangle_gradient(mut image.raw, triangle.a, triangle.b, triangle.c, first, second, third)
+}
+
+/// Outlines a triangle with thin lines.
+/// Triangle coordinates outside -8,192..16,384 are skipped.
+pub fn Image.draw_triangle_outline(mut image: Image, triangle: Triangle, color: Color) needs { Images } {
+    Images.draw_triangle_outline(mut image.raw, triangle.a, triangle.b, triangle.c, color)
+}
+
+/// Draws a triangle fan from at least three vertices in -8,192..16,384.
+pub fn Image.draw_triangle_fan(mut image: Image, points: [Vector2], color: Color) needs { Images } {
+    Images.draw_triangle_fan(mut image.raw, points, color)
+}
+
+/// Draws a triangle strip from at least three vertices in -8,192..16,384.
+pub fn Image.draw_triangle_strip(mut image: Image, points: [Vector2], color: Color) needs { Images } {
+    Images.draw_triangle_strip(mut image.raw, points, color)
+}
+
+/// Fills a positive integer rectangle clipped to the image.
+pub fn Image.draw_rectangle_at(mut image: Image, x: i32, y: i32, width: i32, height: i32, color: Color) needs { Images } {
+    Images.draw_rectangle_at(mut image.raw, x, y, width, height, color)
+}
+
+/// Fills a rectangle at a position with a vector size.
+pub fn Image.draw_sized_rectangle(mut image: Image, position: Vector2, size: Vector2, color: Color) needs { Images } {
+    Images.draw_sized_rectangle(mut image.raw, position, size, color)
+}
+
+/// Fills a rectangle at least one pixel wide and high.
+pub fn Image.draw_rectangle(mut image: Image, rect: Rectangle, color: Color) needs { Images } {
+    Images.draw_rectangle(mut image.raw, rect, color)
+}
+
+/// Rotates a rectangle clockwise in degrees about an offset from its top left.
+pub fn Image.draw_rotated_rectangle(mut image: Image, rect: Rectangle, origin: Vector2, rotation: f32, color: Color) needs { Images } {
+    Images.draw_rotated_rectangle(mut image.raw, rect, origin, rotation, color)
+}
+
+/// Outlines a positive integer rectangle with a one-pixel border.
+pub fn Image.draw_rectangle_outline_at(mut image: Image, x: i32, y: i32, width: i32, height: i32, color: Color) needs { Images } {
+    Images.draw_rectangle_outline_at(mut image.raw, x, y, width, height, color)
+}
+
+/// Outlines a rectangle inward with a positive integer thickness.
+pub fn Image.draw_rectangle_outline(mut image: Image, rect: Rectangle, thickness: i32, color: Color) needs { Images } {
+    Images.draw_rectangle_outline(mut image.raw, rect, thickness, color)
+}
+
+/// Fills a rectangle from four colors ordered down the left edge then up the right.
+pub fn Image.draw_rectangle_gradient(mut image: Image, rect: Rectangle, top_left: Color, bottom_left: Color, bottom_right: Color, top_right: Color) needs { Images } {
+    Images.draw_rectangle_gradient(mut image.raw, rect, top_left, bottom_left, bottom_right, top_right)
+}
+
+/// Fills a circle with an integer center and nonnegative radius.
+pub fn Image.draw_circle_at(mut image: Image, x: i32, y: i32, radius: i32, color: Color) needs { Images } {
+    Images.draw_circle_at(mut image.raw, x, y, radius, color)
+}
+
+/// Fills a circle with a truncated center and nonnegative radius.
+pub fn Image.draw_circle(mut image: Image, center: Vector2, radius: i32, color: Color) needs { Images } {
+    Images.draw_circle(mut image.raw, center, radius, color)
+}
+
+/// Outlines a circle with an integer center and nonnegative radius.
+pub fn Image.draw_circle_outline_at(mut image: Image, x: i32, y: i32, radius: i32, color: Color) needs { Images } {
+    Images.draw_circle_outline_at(mut image.raw, x, y, radius, color)
+}
+
+/// Outlines a circle with a truncated center and nonnegative radius.
+pub fn Image.draw_circle_outline(mut image: Image, center: Vector2, radius: i32, color: Color) needs { Images } {
+    Images.draw_circle_outline(mut image.raw, center, radius, color)
+}
+
+/// Fills a circle with a radial gradient sampled at pixel centers.
+pub fn Image.draw_circle_gradient(mut image: Image, center: Vector2, radius: f32, inner: Color, outer: Color) needs { Images } {
+    Images.draw_circle_gradient(mut image.raw, center, radius, inner, outer)
+}
+
+/// Blends a borrowed image at (x, y), clipping at destination edges. White leaves the source untinted.
+/// As with other image blits, the destination position must be within -16,384..16,384.
+pub fn Image.draw_image(mut image: Image, source: Image, x: i32, y: i32, tint: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.blit(mut image.raw, source.raw, x, y, tint))?
+}
+
+/// Blends a nonempty rectangle wholly inside the source without resampling.
+pub fn Image.draw_image_region(mut image: Image, source: Image, part: ClipRect, x: i32, y: i32, tint: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.blit_part(mut image.raw, source.raw, part, x, y, tint))?
+}
+
+/// Resizes a contained rectangle to a positive destination rectangle, then blends it.
+/// Filtered scaling uses temporary storage subject to the same limits as a new image.
+pub fn Image.draw_scaled_image(mut image: Image, source: Image, part: ClipRect, target: ClipRect, tint: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.blit_scaled(mut image.raw, source.raw, part, target, tint))?
+}
+
+/// Rotates clockwise in degrees around the source top left placed at `position`.
+/// Uses nearest sampling and a positive uniform scale no greater than 16,384.
+pub fn Image.draw_transformed_image(mut image: Image, source: Image, position: Vector2,
+                                    rotation: f32, scale: f32, tint: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.transform(mut image.raw, source.raw, position, rotation, scale, tint))?
+}

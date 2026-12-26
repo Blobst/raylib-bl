@@ -1,0 +1,153 @@
+namespace raylib
+
+/// Builds a 5x2 glyph and a 1x2 glyph with one-pixel magenta gutters.
+priv fn test_atlas(first: i32) -> FontAtlas needs { Images } fails { Image.Error, Font.Error } {
+    let image = Image.solid(9, 4, MAGENTA)?
+    defer Image.close(move image)
+    image.draw_rectangle_at(1, 1, 5, 2, WHITE)
+    image.draw_rectangle_at(7, 1, 1, 2, GOLD)
+    FontAtlas.from_image(image, MAGENTA, first)?
+}
+
+/// Checks native parse errors without leaking a successful atlas.
+priv fn try_sheet(image: Image, first: i32) needs { Images } fails { Font.Error } {
+    let atlas = FontAtlas.from_image(image, MAGENTA, first)?
+    FontAtlas.close(move atlas)
+}
+
+/// Checks decode failures without returning a linear owner in a Result.
+priv fn try_face(data: [u8]) needs { Images } fails { Font.Error } {
+    let atlas = FontAtlas.decode(data, 18, [], .Smooth)?
+    FontAtlas.close(move atlas)
+}
+
+test "a bitmap font retains owned pixels when the input is closed" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.image().pixel(7, 2)? == GOLD
+    }
+}
+
+test "bitmap gutters become transparent" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.image().pixel(6, 1)? == BLANK
+    }
+}
+
+test "bitmap rows have a common baked height" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.base_size() == 2
+    }
+}
+
+test "bitmap glyphs continue on the next row" {
+    provide { Images } {
+        let image = Image.solid(4, 7, MAGENTA)?
+        defer Image.close(move image)
+        image.draw_rectangle_at(1, 1, 2, 2, WHITE)
+        image.draw_rectangle_at(1, 4, 2, 2, BLACK)
+        let atlas = FontAtlas.from_image(image, MAGENTA, 35)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.glyph(36)?.source.y == 4.0
+    }
+}
+
+test "a bitmap of only key pixels has no first glyph" {
+    provide { Images } {
+        let image = Image.solid(4, 1, MAGENTA)?
+        defer Image.close(move image)
+        let result = try try_sheet(image, 32)
+        assert result is .Err(.InvalidBitmap)
+    }
+}
+
+test "a short final bitmap row is rejected rather than cropped" {
+    provide { Images } {
+        let image = Image.solid(3, 5, MAGENTA)?
+        defer Image.close(move image)
+        image.draw_rectangle_at(1, 1, 1, 2, WHITE)
+        image.draw_pixel_at(1, 4, WHITE)
+        let result = try try_sheet(image, 32)
+        assert result is .Err(.InvalidBitmap)
+    }
+}
+
+test "the bitmap table holds exactly 256 glyphs" {
+    provide { Images } {
+        let image = Image.solid(513, 3, MAGENTA)?
+        defer Image.close(move image)
+        for i in 0..256 { image.draw_pixel_at(1 + 2 * i.to_i32(), 1, WHITE) }
+        let atlas = FontAtlas.from_image(image, MAGENTA, 32)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.glyph_count() == 256
+    }
+}
+
+test "a 257th bitmap glyph is rejected" {
+    provide { Images } {
+        let image = Image.solid(515, 3, MAGENTA)?
+        defer Image.close(move image)
+        for i in 0..257 { image.draw_pixel_at(1 + 2 * i.to_i32(), 1, WHITE) }
+        let result = try try_sheet(image, 32)
+        assert result is .Err(.InvalidBitmap)
+    }
+}
+
+test "bitmap codepoint sequences cannot enter the surrogate range" {
+    provide { Images } {
+        let image = Image.from_pixels(5, 2, [MAGENTA, MAGENTA, MAGENTA, MAGENTA, MAGENTA,
+                                               MAGENTA, WHITE, MAGENTA, WHITE, MAGENTA])?
+        defer Image.close(move image)
+        let result = try try_sheet(image, 55295)
+        assert result is .Err(.InvalidCodepoint)
+    }
+}
+
+test "a font header shorter than its directory is not passed to stb" {
+    provide { Images } {
+        let data = [0u8, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+        let result = try try_face(data)
+        assert result is .Err(.Decode)
+    }
+}
+
+test "an OpenType directory cannot claim a table past the last byte" {
+    provide { Images } {
+        let data = [79u8, 84, 84, 79, 0, 1, 0, 0, 0, 0, 0, 0,
+                    104, 101, 97, 100, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 1]
+        let result = try try_face(data)
+        assert result is .Err(.Decode)
+    }
+}
+
+test "a glyph request must have a positive height" {
+    let result = try font_request(0, [])
+    assert result is .Err(.InvalidSize)
+}
+
+test "large sets of large glyphs fail before rasterization" {
+    let result = try font_request(512, [65i32; 129])
+    assert result is .Err(.TooLarge)
+}
+
+test "missing glyphs and unavailable default fonts have distinct errors" {
+    let result = try check_font(11)
+    assert result is .Err(.NoGlyphs)
+}
+
+test "a bitmap cell can reach the right and bottom image edges" {
+    provide { Images } {
+        let image = Image.solid(5, 3, MAGENTA)?
+        defer Image.close(move image)
+        image.draw_rectangle_at(2, 1, 3, 2, WHITE)
+        let atlas = FontAtlas.from_image(image, MAGENTA, 65)?
+        defer FontAtlas.close(move atlas)
+        let rec = atlas.glyph(65)?.source
+        assert rec.width == 3.0 && rec.height == 2.0
+    }
+}

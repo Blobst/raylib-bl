@@ -1,0 +1,10 @@
+--- a/src/rtextures.c
++++ b/src/rtextures.c
+@@ -1793,4 +1793,7 @@
+             y2 = ((y*yRatio) >> 16);
+ 
++            // raylib-bl: The fixed-point +1 bias can round the last index past a short row.
++            if (x2 >= image->width) x2 = image->width - 1;
++            if (y2 >= image->height) y2 = image->height - 1;
+             output[(y*newWidth) + x] = pixels[(y2*image->width) + x2] ;
+         }

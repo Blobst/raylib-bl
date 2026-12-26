@@ -1,0 +1,44 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -364,4 +364,5 @@
+     unsigned int frameCursorPos;    // Frame cursor position
+     unsigned int framesProcessed;   // Total frames processed in this buffer (required for play timing)
++    unsigned int validFrames[2];    // raylib-bl: exclude padding from playback time on short final blocks.
+ 
+     unsigned char *data;            // Data buffer, on music stream keeps filling
+@@ -2047,4 +2048,5 @@
+ 
+         UpdateAudioStreamInLockedState(music.stream, AUDIO.System.pcmBuffer, framesToStream);
++        if (music.looping) music.stream.buffer->framesProcessed %= music.frameCount;
+     }
+ 
+@@ -2107,11 +2109,16 @@
+             int framesProcessed = (int)music.stream.buffer->framesProcessed;
+             int subBufferSize = (int)music.stream.buffer->sizeInFrames/2;
+-            int framesInFirstBuffer = music.stream.buffer->isSubBufferProcessed[0]? 0 : subBufferSize;
+-            int framesInSecondBuffer = music.stream.buffer->isSubBufferProcessed[1]? 0 : subBufferSize;
+-            int framesInBuffers = framesInFirstBuffer + framesInSecondBuffer;
+-            if (((unsigned int)framesInBuffers > music.frameCount) && !music.looping) framesInBuffers = music.frameCount;
+-            int framesSentToMix = music.stream.buffer->frameCursorPos%subBufferSize;
+-            int framesPlayed = (framesProcessed - framesInBuffers + framesSentToMix)%(int)music.frameCount;
+-            if (framesPlayed < 0) framesPlayed += music.frameCount;
++            int queued = 0;
++            for (int i = 0; i < 2; ++i)
++            {
++                if (music.stream.buffer->isSubBufferProcessed[i]) continue;
++                int valid = (int)music.stream.buffer->validFrames[i];
++                int cursor = (int)music.stream.buffer->frameCursorPos;
++                int played = (cursor/subBufferSize == i)? cursor%subBufferSize : 0;
++                if (played < valid) queued += valid - played;
++            }
++            int framesPlayed = framesProcessed - queued;
++            if (music.looping || framesPlayed < 0) framesPlayed %= (int)music.frameCount;
++            if (framesPlayed < 0) framesPlayed += (int)music.frameCount;
+             secondsPlayed = (float)framesPlayed/music.stream.sampleRate;
+             ma_mutex_unlock(&AUDIO.System.lock);
+@@ -2750,4 +2757,5 @@
+             unsigned char *subBuffer = stream.buffer->data + ((subBufferSizeInFrames*stream.channels*(stream.sampleSize/8))*subBufferToUpdate);
+ 
++            stream.buffer->validFrames[subBufferToUpdate] = frameCount;
+             stream.buffer->framesProcessed += frameCount;
+ 

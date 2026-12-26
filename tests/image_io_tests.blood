@@ -1,0 +1,178 @@
+namespace raylib
+
+test "image PNG preserves row order and partially transparent channels" {
+    provide { Images } {
+        let pixels = [RED, Color { r: 12, g: 53, b: 71, a: 19 }, BLUE, BLANK]
+        let image = Image.from_pixels(2, 2, pixels)?
+        defer Image.close(move image)
+        let png = image.encode_png()?
+        let decoded = Image.decode(png)?
+        defer Image.close(move decoded)
+        let out = [WHITE; 4]
+        decoded.read_pixels(mut out)?
+        for i in 0..4 { assert out[i] == pixels[i] }
+    }
+}
+
+test "image file round trip goes through the provided filesystem" {
+    provide { Images, std.sys.MemFs } {
+        let image = Image.from_pixels(1, 1, [BLUE])?
+        defer Image.close(move image)
+        image.save_png("picture.png")?
+        let restored = Image.load("picture.png")?
+        defer Image.close(move restored)
+        assert restored.pixel(0, 0)? == BLUE
+    }
+}
+
+test "image code export uses the requested identifier rather than a path" {
+    provide { Images, std.sys.MemFs } {
+        let image = Image.from_pixels(1, 1, [RED])?
+        defer Image.close(move image)
+        image.export_code("asset.h", "dot_3")?
+        assert std.sys.Fs.read_text("asset.h")?.contains("DOT_3_DATA[4]")
+    }
+}
+
+/// Decodes a one-pixel GIF with three local frames and restore-previous disposal.
+priv fn third_gif_frame() -> Image needs { Images } fails { Image.Error } {
+    let data = [
+        71u8, 73, 70, 56, 55, 97, 1, 0, 1, 0, 129, 0, 0, 255, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 33, 249, 4, 4, 0, 0, 0,
+        0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 8, 4, 0, 1, 4,
+        4, 0, 33, 249, 4, 13, 0, 0, 1, 0, 44, 0, 0, 0, 0, 1,
+        0, 1, 0, 129, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        8, 4, 0, 1, 4, 4, 0, 33, 249, 4, 5, 0, 0, 1, 0, 44,
+        0, 0, 0, 0, 1, 0, 1, 0, 129, 0, 0, 255, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 8, 4, 0, 1, 4, 4, 0, 59,
+    ]
+    let animation = ImageAnimation.decode(data)?
+    defer ImageAnimation.close(move animation)
+    if animation.frame_count() != 3 { fail .Decode }
+    animation.frame(2)?
+}
+
+test "image frame remains usable after animation close" {
+    provide { Images } {
+        let image = third_gif_frame()?
+        defer Image.close(move image)
+        assert image.pixel(0, 0)? == Color { r: 0, g: 0, b: 255 }
+    }
+}
+
+/// Checks the typed decode failure without leaking an unexpected image.
+priv fn check_decoding(bytes: [u8]) needs { Images } fails { Image.Error } {
+    let image = Image.decode(bytes)?
+    Image.close(move image)
+}
+
+test "image incomplete QOI header fails before the channel byte is read" {
+    provide { Images } {
+        let result = try check_decoding([113u8, 111, 105, 102, 0, 0, 0, 1])
+        assert result is .Err(.Decode)
+    }
+}
+
+test "image QOI decode preserves distinct RGBA channels" {
+    provide { Images } {
+        let data = [113u8, 111, 105, 102, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 255, 17, 48, 66, 250, 0, 0, 0, 0, 0, 0, 0, 1]
+        let image = Image.decode(data)?
+        defer Image.close(move image)
+        assert image.pixel(0, 0)? == Color { r: 17, g: 48, b: 66, a: 250 }
+    }
+}
+
+test "image unsupported codec fails explicitly" {
+    provide { Images } {
+        let result = try check_decoding([0u8; 12])
+        assert result is .Err(.UnsupportedFormat)
+    }
+}
+
+test "image packed 16 bit PNG export expands the channels" {
+    provide { Images } {
+        let image = Image.from_bytes(1, 1, .Rgba4444, [0x34u8, 0x12])?
+        defer Image.close(move image)
+        let decoded = Image.decode(image.encode_png()?)?
+        defer Image.close(move decoded)
+        assert decoded.pixel(0, 0)? == Color { r: 17, g: 34, b: 51, a: 68 }
+        assert image.format() == .Rgba4444
+    }
+}
+
+test "image raw load skips the exact file header" {
+    provide { Images, std.sys.MemFs } {
+        std.sys.Fs.write("tile.raw", [0u8, 9, 12, 3, 138, 8])?
+        let image = Image.load_raw("tile.raw", 1, 1, .Rgb8, 2)?
+        defer Image.close(move image)
+        assert image.pixel(0, 0)? == Color { r: 12, g: 3, b: 138 }
+    }
+}
+
+test "image still file is a one-frame animation" {
+    provide { Images, std.sys.MemFs } {
+        let image = Image.solid(2, 2, PINK)?
+        defer Image.close(move image)
+        image.save_png("still.png")?
+        let animation = ImageAnimation.load("still.png")?
+        defer ImageAnimation.close(move animation)
+        assert animation.frame_count() == 1
+    }
+}
+
+test "image BMP decoding reorders padded BGR scanlines" {
+    provide { Images } {
+        let bmp = [66u8, 77, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0,
+                   1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                   0, 0, 0, 0, 0, 0, 0, 0, 100, 78, 49, 0]
+        let image = Image.decode(bmp)?
+        defer Image.close(move image)
+        assert image.pixel(0, 0)? == Color { r: 49, g: 78, b: 100 }
+    }
+}
+
+test "raw image refuses an offset past EOF without overflowing the range" {
+    provide { Images, std.sys.MemFs } {
+        std.sys.Fs.write("tile", [1u8, 2, 3, 4])?
+        let short = try {
+            let image = Image.load_raw("tile", 1, 1, .Rgba8, 0xffffffffffffffffu64)?
+            Image.close(move image)
+            false
+        } catch { Image.Error.BufferTooSmall => true, _ => ? }
+        assert short
+    }
+}
+
+test "raw image rejects a truncated last pixel instead of decoding the header" {
+    provide { Images, std.sys.MemFs } {
+        std.sys.Fs.write("tile", [0u8, 1, 2, 3])?
+        let short = try {
+            let image = Image.load_raw("tile", 1, 1, .Rgb8, 2)?
+            Image.close(move image)
+            false
+        } catch { Image.Error.BufferTooSmall => true, _ => ? }
+        assert short
+    }
+}
+
+test "raw image rejects unsupported layouts before opening the source" {
+    provide { Images, std.sys.MemFs } {
+        let rejected = try {
+            let image = Image.load_raw("missing", 2, 1, .R32, 0)?
+            Image.close(move image)
+            false
+        } catch { Image.Error.UnsupportedFormat => true, _ => ? }
+        assert rejected
+    }
+}
+
+test "raw image reads one packed level and ignores the following level" {
+    provide { Images, std.sys.MemFs } {
+        std.sys.Fs.write("tile", [91u8, 22, 11, 96, 7, 200, 208])?
+        let image = Image.load_raw("tile", 1, 2, .GrayAlpha, 1)?
+        defer Image.close(move image)
+        let data = [0u8; 4]
+        image.read_bytes(mut data)?
+        assert data[0] == 22 && data[1] == 11 && data[2] == 96 && data[3] == 7
+    }
+}

@@ -1,0 +1,205 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Window.Error {
+    Unsupported, InvalidMonitor, MissingMode, InvalidState, NotResizable, ConflictingLimits
+    Allocation, OutOfRange, InvalidSize, InvalidOpacity, InvalidIcon, Glfw(GlfwError), Unknown(i32)
+}
+
+@derive(Copy, Eq)
+pub enum Window.Flag { Vsync, Resizable, Undecorated, Hidden, Topmost, AlwaysRun, MousePassthrough }
+
+@derive(Copy, Eq)
+pub enum Window.Mode { Windowed, Fullscreen, Borderless }
+
+/// Preserves platform failures separately from rejected requests that never reached GLFW.
+priv fn check_window(code: i32) fails { Window.Error } {
+    match code {
+        0 => (),
+        -1 => fail .Unsupported,
+        -2 => fail .InvalidMonitor,
+        -3 => fail .MissingMode,
+        -4 => fail .InvalidState,
+        -5 => fail .NotResizable,
+        -6 => fail .ConflictingLimits,
+        -7 => fail .Allocation,
+        -8 => fail .OutOfRange,
+        n => {
+            if n > 0 && glfw_error(n) is .Some(error) { fail .Glfw(error) }
+            fail .Unknown(n)
+        },
+    }
+}
+
+/// Maps only flags that raylib supports changing after initialization.
+priv fn window_flag(flag: Window.Flag) -> u32 {
+    match flag {
+        .Vsync => 64, .Resizable => 4, .Undecorated => 8, .Hidden => 128,
+        .Topmost => 4096, .AlwaysRun => 256, .MousePassthrough => 16384,
+    }
+}
+
+/// Reads raylib's requested state, not confirmation from the window manager.
+pub fn Window.has_flag(window: Window, flag: Window.Flag) -> bool needs { WindowHost } {
+    WindowHost.flag(window_flag(flag))
+}
+
+/// Enables or disables a runtime flag. Only Vsync and AlwaysRun can change in monitor modes.
+/// MousePassthrough needs Undecorated. Topmost is unsupported on Wayland. A maximized
+/// window must be restored before disabling Resizable. Driver and compositor requests are hints.
+pub fn Window.set_flag(mut window: Window, flag: Window.Flag, enabled: bool)
+    needs { WindowHost, Diagnostics, Graphics, Input } fails { Window.Error } {
+    check_window(WindowHost.set_flag(window_flag(flag), enabled))?
+}
+
+/// Reports the cached presentation mode. Borderless is separate from raylib's fullscreen flag.
+pub fn Window.mode(window: Window) -> Window.Mode needs { WindowHost } {
+    match WindowHost.mode() { 1 => .Fullscreen, 2 => .Borderless, _ => .Windowed }
+}
+
+/// Requests windowed, fullscreen or borderless presentation on a visible, restored window.
+/// Changing between monitor modes goes through windowed mode. A failed switch can leave
+/// the window there. Resize callbacks may adjust mouse scaling and viewport on a later poll.
+pub fn Window.set_mode(mut window: Window, mode: Window.Mode)
+    needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    let code: i32 = match mode { .Windowed => 0, .Fullscreen => 1, .Borderless => 2 }
+    check_window(WindowHost.set_mode(code))?
+}
+
+/// Requests maximization of a visible, resizable window in windowed mode.
+pub fn Window.maximize(mut window: Window) needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    check_window(WindowHost.action(0))?
+}
+
+/// Requests minimization. Wayland does not report whether a window was minimized.
+/// Unless AlwaysRun is set, presentation can wait for events while iconified on X11.
+pub fn Window.minimize(mut window: Window) needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    check_window(WindowHost.action(1))?
+}
+
+/// Restores a maximized window or an iconified X11 window in windowed mode.
+/// Only the compositor can unminimize on Wayland; there this only requests unmaximization.
+pub fn Window.restore(mut window: Window) needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    check_window(WindowHost.action(2))?
+}
+
+/// Requests focus for a visible window. Wayland needs activation support and a seat serial.
+/// A successful request does not guarantee that the compositor grants focus.
+pub fn Window.focus(mut window: Window) needs { WindowHost, Diagnostics } fails { Window.Error } {
+    check_window(WindowHost.action(3))?
+}
+
+/// Chooses whether `Frame.finish` waits for an event instead of polling every frame.
+/// Waiting can block indefinitely. Minimized windows can still wait unless AlwaysRun is set.
+pub fn Window.set_event_waiting(mut window: Window, enabled: bool) needs { WindowHost } {
+    if enabled { WindowHost.wait_events() } else { WindowHost.poll_events() }
+}
+
+/// Replaces the retained title with a copy. Rejects embedded NULs or more than 4000 UTF-8 bytes.
+pub fn Window.set_title(mut window: Window, title: str)
+    needs { WindowHost, Diagnostics } fails { Window.Error, std.Malformed } {
+    if title.len() > 4000 { fail .OutOfRange }
+    provide { std.mem.Arena } {
+        check_window(WindowHost.title(std.ffi.CStr.from_str(title)?))?
+    }
+}
+
+/// Checks RGBA8 and the total X11 icon property size in 32-bit words before copying any pixels.
+priv fn icon_words(raw: NativeImage, used: u64) -> u64 fails { Window.Error } {
+    if raw.format != pixel_format_code(.Rgba8) || raw.width <= 0 || raw.height <= 0 { fail .InvalidIcon }
+    let words = raw.width.to_u64() * raw.height.to_u64() + 2
+    if words > 65520 || used > 65520 - words { fail .OutOfRange }
+    used + words
+}
+
+/// Copies one RGBA8 image as the window icon. Wayland does not accept application icons.
+/// The image may be closed immediately. The X11 property limit is shared with `set_icons`.
+pub fn Window.set_icon(mut window: Window, icon: Image)
+    needs { WindowHost, Images, Diagnostics } fails { Window.Error } {
+    let _words = icon_words(icon.raw, 0)?
+    check_window(WindowHost.icons([icon.raw]))?
+}
+
+/// Copies a set of RGBA8 icons for X11. An empty list restores the default icon.
+/// The combined pixel count plus two words per image may not exceed 65,520.
+pub fn Window.set_icons(mut window: Window, icons: [view Image])
+    needs { WindowHost, Images, Diagnostics } fails { Window.Error } {
+    let raw = Vec.new<NativeImage>()
+    let words = 0u64
+    for icon in icons {
+        words = icon_words(icon.raw, words)?
+        raw.push(icon.raw)
+    }
+    check_window(WindowHost.icons(raw))?
+}
+
+/// Validates opacity before calling GLFW, which requires a finite unit fraction.
+priv fn check_opacity(opacity: f32) fails { Window.Error } {
+    if !opacity.is_finite() || opacity < 0.0 || opacity > 1.0 { fail .InvalidOpacity }
+}
+
+/// Requests whole-window opacity from zero to one on composited X11 desktops.
+/// Unsupported on Wayland and incompatible with a transparent framebuffer.
+pub fn Window.set_opacity(mut window: Window, opacity: f32)
+    needs { WindowHost, Diagnostics } fails { Window.Error } {
+    check_opacity(opacity)?
+    check_window(WindowHost.opacity(opacity))?
+}
+
+/// Returns the top-left desktop coordinates of the X11 content area. Wayland returns Unsupported.
+pub fn Window.position(window: Window) -> Vector2 needs { WindowHost, Diagnostics } fails { Window.Error } {
+    let out = Vector2 { x: 0.0, y: 0.0 }
+    check_window(WindowHost.position(mut out))?
+    out
+}
+
+/// Checks the signed 16-bit coordinates sent by X11 ConfigureWindow requests.
+priv fn check_window_position(x: i32, y: i32) fails { Window.Error } {
+    if x < -32768 || y < -32768 || x > 32767 || y > 32767 { fail .OutOfRange }
+}
+
+/// Requests an X11 windowed position in signed 16-bit desktop coordinates.
+/// Wayland leaves placement to the compositor and returns Unsupported.
+pub fn Window.set_position(mut window: Window, x: i32, y: i32)
+    needs { WindowHost, Diagnostics } fails { Window.Error } {
+    check_window_position(x, y)?
+    check_window(WindowHost.move_to(x, y))?
+}
+
+/// Reads the drawing scale, not the monitor's physical DPI. Returns (1, 1) without HiDPI.
+pub fn Window.dpi_scale(window: Window) -> Vector2 needs { WindowHost, Diagnostics } fails { Window.Error } {
+    let out = Vector2 { x: 1.0, y: 1.0 }
+    check_window(WindowHost.scale(mut out))?
+    out
+}
+
+/// Checks portable window sizes and accepts an all-zero pair only for unsetting limits.
+priv fn check_window_size(width: i32, height: i32, limit: bool) fails { Window.Error } {
+    if limit && width == 0 && height == 0 { return }
+    if width < 1 || height < 1 { fail .InvalidSize }
+    if width > 65535 || height > 65535 { fail .OutOfRange }
+}
+
+/// Requests a logical size for a restored window, within active size limits.
+/// Both dimensions must be 1–65,535. Read the final size after polling events.
+pub fn Window.set_size(mut window: Window, width: i32, height: i32)
+    needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    check_window_size(width, height, false)?
+    check_window(WindowHost.resize(0, width, height))?
+}
+
+/// Sets both minimum dimensions on a resizable window. Pass (0, 0) to remove the minimum.
+/// Rejects partial limits or a minimum exceeding the current maximum on either axis.
+pub fn Window.set_min_size(mut window: Window, width: i32, height: i32)
+    needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    check_window_size(width, height, true)?
+    check_window(WindowHost.resize(1, width, height))?
+}
+
+/// Sets both maximum dimensions on a resizable window. Pass (0, 0) to remove the maximum.
+/// Rejects partial limits or a maximum below the current minimum on either axis.
+pub fn Window.set_max_size(mut window: Window, width: i32, height: i32)
+    needs { WindowHost, Graphics, Input, Diagnostics } fails { Window.Error } {
+    check_window_size(width, height, true)?
+    check_window(WindowHost.resize(2, width, height))?
+}

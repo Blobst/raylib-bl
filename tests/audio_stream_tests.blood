@@ -1,0 +1,81 @@
+namespace raylib
+
+test "a paused stream accepts two blocks before reporting backpressure" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let stream = device.stream(44100, 2)?
+        defer AudioStream.close(move stream)
+        stream.play()
+        stream.pause()
+        stream.update([0.0, 0.0])?
+        assert stream.needs_data()
+        stream.update([0.0, 0.0])?
+        assert !stream.needs_data()
+        let result = try stream.update([0.0, 0.0])
+        assert result is .Err(.BufferFull)
+    }
+}
+
+test "starting a stream is required before refill" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let stream = device.stream(8000, 1)?
+        defer AudioStream.close(move stream)
+        let result = try stream.update([0.0])
+        assert result is .Err(.NotStarted)
+    }
+}
+
+test "changing default block size affects future streams only" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        device.set_stream_buffer_size(8192)?
+        let before = device.stream(48000, 1)?
+        defer AudioStream.close(move before)
+        device.set_stream_buffer_size(16384)?
+        let after = device.stream(48000, 2)?
+        defer AudioStream.close(move after)
+        assert before.buffer_frames() == 8192 && after.buffer_frames() == 16384
+    }
+}
+
+test "a partial stereo frame does not consume a free block" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let stream = device.stream(48000, 2)?
+        defer AudioStream.close(move stream)
+        stream.play()
+        stream.pause()
+        let result = try stream.update([0.0])
+        assert result is .Err(.InvalidArgument)
+        stream.update([0.0, 0.0])?
+        assert stream.needs_data()
+    }
+}
+
+test "one frame beyond a stream half fails instead of dropping a block" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let stream = device.stream(48000, 1)?
+        defer AudioStream.close(move stream)
+        stream.play()
+        let result = try stream.update(Vec.filled(stream.buffer_frames().to_u64() + 1, 0.0f32))
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "stream pitch rejects zero before native division" {
+    provide { Playback } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let stream = device.stream(8000, 1)?
+        defer AudioStream.close(move stream)
+        let result = try stream.set_pitch(0.0)
+        assert result is .Err(.InvalidArgument)
+    }
+}

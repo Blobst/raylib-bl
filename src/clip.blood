@@ -1,0 +1,33 @@
+namespace raylib
+
+@repr(C) @derive(Copy, Eq)
+pub struct ClipRect { pub x: i32, pub y: i32, pub width: i32, pub height: i32 }
+
+/// Intersects two half-open pixel rectangles without overflowing signed native coordinates.
+priv fn clip_intersection(a: ClipRect, b: ClipRect) -> Option<ClipRect> {
+    let x = std.num.max(a.x, b.x)
+    let y = std.num.max(a.y, b.y)
+    let right = std.num.min(a.x.to_i64() + a.width.to_i64(), b.x.to_i64() + b.width.to_i64())
+    let bottom = std.num.min(a.y.to_i64() + a.height.to_i64(), b.y.to_i64() + b.height.to_i64())
+    if right <= x.to_i64() || bottom <= y.to_i64() { return .None }
+    .Some(ClipRect { x, y, width: (right - x.to_i64()).to_i32(), height: (bottom - y.to_i64()).to_i32() })
+}
+
+/// Restores an enclosing scissor or returns to unclipped drawing.
+priv fn restore_clip(bounds: ClipRect, nested: bool) needs { Graphics } {
+    if nested { Graphics.begin_clip(bounds) } else { Graphics.end_clip() }
+}
+
+/// Clips drawing and clears to a rectangle in screen pixels, independent of the camera.
+/// Coordinates start at the top left. The right and bottom edges are excluded.
+/// A nested clip intersects its parent. Empty or offscreen clips skip the callback.
+/// The previous clip is restored even when the callback fails.
+pub fn Frame.with_clip(frame: Frame, rect: ClipRect, draw: |Frame| -> () fails E)
+    needs { Graphics } fails E {
+    let bounds = ClipRect { x: 0, y: 0, width: 0, height: 0 }
+    let nested = Graphics.clip_bounds(mut bounds)
+    let .Some(area) = clip_intersection(rect, bounds) else { return }
+    Graphics.begin_clip(area)
+    defer restore_clip(bounds, nested)
+    draw(frame)?
+}

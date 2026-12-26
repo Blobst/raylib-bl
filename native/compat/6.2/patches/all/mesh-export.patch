@@ -1,0 +1,37 @@
+--- a/src/rmodels.c
++++ b/src/rmodels.c
+@@ -1973,15 +1973,10 @@
+ 
+     if (IsFileExtension(fileName, ".obj"))
+     {
+-        // Estimated data size, it should be enough...
+-        int vc = mesh.vertexCount;
+-        int dataSize = vc*(int)strlen("v -0000.000000f -0000.000000f -0000.000000f\n") +
+-                       vc*(int)strlen("vt -0.000000f -0.000000f\n") +
+-                       vc*(int)strlen("vn -0.0000f -0.0000f -0.0000f\n") +
+-                       mesh.triangleCount*snprintf(NULL, 0, "f %i/%i/%i %i/%i/%i %i/%i/%i\n", vc, vc, vc, vc, vc, vc, vc, vc, vc);
+-
+-        // NOTE: Text data buffer size is estimated considering mesh data size
+-        char *txtData = (char *)RL_CALLOC(dataSize + 1000, sizeof(char));
++        // raylib-bl: finite float32 with sign, 39 digits, decimal point and six decimals.
++        size_t dataSize = 4096 + (size_t)mesh.vertexCount*416 + (size_t)mesh.triangleCount*104;
++        char *txtData = (char *)RL_MALLOC(dataSize);
++        if (!txtData) return false;
+ 
+         int byteCount = 0;
+         byteCount += sprintf(txtData + byteCount, "# //////////////////////////////////////////////////////////////////////////////////\n");
+@@ -2067,8 +2062,12 @@
+     #define TEXT_BYTES_PER_LINE     20
+ #endif
+ 
+-    // NOTE: Text data buffer size is fixed to 64MB
+-    char *txtData = (char *)RL_CALLOC(64*1024*1024, sizeof(char));  // 64 MB
++    // raylib-bl: the fixed buffer overflows on large meshes or large finite coordinates.
++    int components = 8 + (mesh.tangents ? 4 : 0) + (mesh.texcoords2 ? 2 : 0);
++    size_t dataSize = 4096 + (size_t)mesh.vertexCount*(components*48 + (mesh.colors ? 24 : 0)) +
++                      (mesh.indices ? (size_t)mesh.triangleCount*21 : 0);
++    char *txtData = (char *)RL_MALLOC(dataSize);
++    if (!txtData) return false;
+ 
+     int byteCount = 0;
+     byteCount += sprintf(txtData + byteCount, "////////////////////////////////////////////////////////////////////////////////////////\n");

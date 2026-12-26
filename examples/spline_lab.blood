@@ -1,0 +1,137 @@
+namespace examples.spline_lab
+
+const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+const PEACH: raylib.Color = raylib.Color { r: 255, g: 151, b: 118 }
+const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+const GRID: raylib.Color = raylib.Color { r: 255, g: 255, b: 255, a: 18 }
+const PANEL: raylib.Rectangle = raylib.Rectangle { x: 32.0, y: 80.0, width: 832.0, height: 352.0 }
+
+/// Makes a point in the editor's screen coordinates.
+priv fn point(x: f32, y: f32) -> raylib.Vector2 {
+    raylib.Vector2 { x, y }
+}
+
+/// Keeps the same four handles when switching between curve families.
+priv fn initial() -> [raylib.Vector2; 4] {
+    [point(104.0, 360.0), point(256.0, 112.0), point(640.0, 400.0), point(792.0, 152.0)]
+}
+
+/// Picks the handles used by this family, retaining the two endpoints for shorter curves.
+priv fn controls(kind: raylib.SplineKind, p: [raylib.Vector2; 4]) -> raylib.SplineSegment {
+    match kind {
+        .Linear => .Linear(p[0], p[3]),
+        .Basis => .Basis(p[0], p[1], p[2], p[3]),
+        .CatmullRom => .CatmullRom(p[0], p[1], p[2], p[3]),
+        .QuadraticBezier => .QuadraticBezier(p[0], p[1], p[3]),
+        .CubicBezier => .CubicBezier(p[0], p[1], p[2], p[3]),
+    }
+}
+
+/// Hides unused handles from both hit testing and drawing.
+priv fn visible(kind: raylib.SplineKind, i: u64) -> bool {
+    if i == 0 || i == 3 { return true }
+    kind != .Linear && (i == 1 || kind != .QuadraticBezier)
+}
+
+/// Draws a tab for each keyboard shortcut and highlights the active family.
+priv fn tabs(frame: raylib.Frame, kind: raylib.SplineKind)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    let kinds = [raylib.SplineKind.Linear, .Basis, .CatmullRom, .QuadraticBezier, .CubicBezier]
+    let names = ["1  Line", "2  Basis", "3  Catmull", "4  Quad", "5  Cubic"]
+    for i in 0..kinds.len() {
+        let x = 244 + 126 * i.to_i32()
+        let active = kinds[i] == kind
+        if active {
+            let tab = raylib.Rectangle { x: x.to_f32(), y: 21.0, width: 116.0, height: 38.0 }
+            frame.draw_rounded_rectangle(tab, 1.0, 8, MINT)
+        }
+        let width = frame.measure_text(names[i], 20)?.x.to_i32()
+        frame.draw_text(names[i], x + (116 - width) / 2, 30, 20, if active { INK } else { FAINT })?
+    }
+}
+
+/// Draws the guide polygon, the curve and a marker sampled from that same segment.
+priv fn plot(frame: raylib.Frame, kind: raylib.SplineKind, p: [raylib.Vector2; 4], t: f32)
+    needs { raylib.Graphics, raylib.SplineMath } fails { std.Overflow } {
+    let left = raylib.Color { r: 30, g: 57, b: 79 }
+    let right = raylib.Color { r: 51, g: 40, b: 83 }
+    frame.draw_rectangle_gradient(PANEL, left, INK, right, left)
+    for i in 1..26 {
+        let x = 32 + 32 * i.to_i32()
+        frame.draw_line_at(x, 80, x, 432, GRID)
+    }
+    for i in 1..11 {
+        let y = 80 + 32 * i.to_i32()
+        frame.draw_line_at(32, y, 864, y, GRID)
+    }
+    let previous = p[0]
+    for i in 1..p.len() {
+        if !visible(kind, i) { continue }
+        frame.draw_dashed_line(raylib.Segment { start: previous, end: p[i] }, 7, 6, FAINT)?
+        previous = p[i]
+    }
+    let curve = controls(kind, p)
+    frame.draw_spline_segment(curve, 10.0, INK)
+    frame.draw_spline_segment(curve, 5.0, MINT)
+    for i in 0..p.len() {
+        if !visible(kind, i) { continue }
+        let handle = raylib.RegularPolygon { center: p[i], sides: 6, radius: 12.0, rotation: 30.0 }
+        frame.draw_polygon(handle, INK)
+        frame.draw_thick_polygon_outline(handle, 3.0, PEACH)
+    }
+    let marker = curve.point(t)
+    frame.draw_circle(marker, 13.0, INK)
+    frame.draw_circle_gradient(marker, 9.0, raylib.WHITE, raylib.GOLD)
+    frame.draw_ring(marker, 15.0, 18.0, raylib.Arc { start_angle: -90.0, end_angle: -90.0 + 360.0 * t }, raylib.GOLD)
+}
+
+/// Drag the control points and compare five splines at the same parameter value.
+pub fn main() fails { raylib.Window.OpenError, std.Malformed, std.Overflow,
+                      raylib.Frame.TextError, raylib.Frame.ScreenshotError } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • spline lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let p = initial()
+        let kind = raylib.SplineKind.CubicBezier
+        let selected: Option<u64> = .None
+        let t = 0.0f32
+        let paused = false
+        while !window.should_close() {
+            if window.is_key_pressed(.One) { kind = .Linear }
+            if window.is_key_pressed(.Two) { kind = .Basis }
+            if window.is_key_pressed(.Three) { kind = .CatmullRom }
+            if window.is_key_pressed(.Four) { kind = .QuadraticBezier }
+            if window.is_key_pressed(.Five) { kind = .CubicBezier }
+            if window.is_key_pressed(.Space) { paused = !paused }
+            if !paused {
+                t += window.frame_time() * 0.25
+                if t >= 1.0 { t = 0.0 }
+            }
+            let mouse = window.mouse_position()
+            if window.is_mouse_button_pressed(.Left) {
+                for i in 0..p.len() {
+                    let handle = raylib.Circle { center: p[i], radius: 18.0 }
+                    if visible(kind, i) && handle.contains(mouse) { selected = .Some(i); break }
+                }
+            }
+            if !window.is_mouse_button_down(.Left) { selected = .None }
+            if selected is .Some(i) && visible(kind, i) {
+                p[i] = point(std.num.clamp(mouse.x, 52.0, 844.0), std.num.clamp(mouse.y, 100.0, 412.0))
+            }
+            if window.is_key_pressed(.R) { p = initial(); t = 0.0; selected = .None }
+
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(INK)
+            frame.draw_text("Spline lab", 32, 22, 36, raylib.WHITE)?
+            tabs(frame, kind)?
+            plot(frame, kind, p, t)?
+            frame.draw_text("Drag   Move points", 32, 480, 20, PEACH)?
+            frame.draw_text("1 - 5   Curve", 300, 480, 20, MINT)?
+            frame.draw_text(if paused { "Space   Resume" } else { "Space   Pause" }, 516, 480, 20, raylib.GOLD)?
+            frame.draw_text("R   Reset", 768, 480, 20, raylib.WHITE)?
+        }
+    }
+}

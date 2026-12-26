@@ -1,0 +1,26 @@
+--- a/src/external/glfw/src/wl_window.c
++++ b/src/external/glfw/src/wl_window.c
+@@ -600,10 +600,11 @@
+ 
+     if (window->wl.outputScaleCount + 1 > window->wl.outputScaleSize)
+     {
++        _GLFWscaleWayland* scales = _glfw_realloc(window->wl.outputScales,
++            (window->wl.outputScaleSize + 1) * sizeof(_GLFWscaleWayland));
++        if (!scales) return;
++        window->wl.outputScales = scales;
+         window->wl.outputScaleSize++;
+-        window->wl.outputScales =
+-            _glfw_realloc(window->wl.outputScales,
+-                          window->wl.outputScaleSize * sizeof(_GLFWscaleWayland));
+     }
+ 
+     window->wl.outputScaleCount++;
+@@ -2762,7 +2763,7 @@
+ 
+ void _glfwFocusWindowWayland(_GLFWwindow* window)
+ {
+-    if (!_glfw.wl.activationManager)
++    if (!_glfw.wl.activationManager || !_glfw.wl.seat || !_glfw.wl.serial)
+         return;
+ 
+     if (window->wl.activationToken)

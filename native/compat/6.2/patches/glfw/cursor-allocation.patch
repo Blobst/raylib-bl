@@ -1,0 +1,9 @@
+--- a/src/external/glfw/src/input.c
++++ b/src/external/glfw/src/input.c
+@@ -890,4 +890,6 @@
+
+     cursor = _glfw_calloc(1, sizeof(_GLFWcursor));
++    // raylib-bl: _glfw_calloc already reported the allocation error.
++    if (!cursor) return NULL;
+     cursor->next = _glfw.cursorListHead;
+     _glfw.cursorListHead = cursor;

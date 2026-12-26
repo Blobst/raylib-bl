@@ -1,0 +1,65 @@
+namespace raylib
+
+test "drop ignores comments and blank lines in a CRLF list" {
+    let files = dropped_files("# files\r\n\r\nfile:///tmp/a\r\nfile:/b")?
+    assert files.len() == 2
+    assert files[0].eq_bytes("/tmp/a")
+    assert files[1].eq_bytes("/b")
+}
+
+test "drop preserves raw filename bytes and a literal plus sign" {
+    let files = dropped_files("file:///tmp/%FF+%20%25%23")?
+    assert files[0].eq_bytes([47u8, 116, 109, 112, 47, 255, 43, 32, 37, 35])
+}
+
+test "drop accepts case insensitive localhost without resolving a host" {
+    assert dropped_path("FILE://LocalHost/dir/file")?.eq_bytes("/dir/file")
+}
+
+test "drop decodes percent escapes only once" {
+    assert dropped_path("file:///%2500")?.eq_bytes("/%00")
+}
+
+test "drop rejects a remote authority even after a valid entry" {
+    let result = try dropped_files("file:///good\nfile://server/tmp/b")
+    assert result is .Err(.NotLocal)
+}
+
+test "drop refuses a relative file URI" {
+    let result = try dropped_path("file:leaf")
+    assert result is .Err(.NotLocal)
+}
+
+test "drop does not treat a web link as a file" {
+    let result = try dropped_path("https://localhost/tmp/a")
+    assert result is .Err(.NotLocal)
+}
+
+test "drop rejects an unfinished percent escape" {
+    let result = try dropped_path("file:///tmp/y%2")
+    assert result is .Err(.InvalidUri)
+}
+
+test "drop rejects encoded NUL instead of returning a prefix" {
+    let result = try dropped_path("file:///tmp/y%00z")
+    assert result is .Err(.InvalidUri)
+}
+
+test "drop rejects a raw query on the URI" {
+    let result = try dropped_path("file:///tmp/a?b")
+    assert result is .Err(.InvalidUri)
+}
+
+test "drop does not truncate paths to a native fixed size" {
+    let uri = std.bytes.Bytes.new()
+    uri.push_str("file:///")
+    uri.resize(5000, 65)
+    assert dropped_path(uri)?.len() == 4993
+}
+
+test "drop rejects too many paths without delivering a partial batch" {
+    let data = std.bytes.Bytes.new()
+    for i in 0..16385 { data.push_str("file:///a\n") }
+    let result = try dropped_files(data)
+    assert result is .Err(.TooLarge)
+}

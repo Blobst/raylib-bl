@@ -1,0 +1,60 @@
+namespace raylib
+
+test "a region ending exactly on both texture edges is valid" {
+    texture_region(Size { width: 11, height: 7 }, ClipRect { x: 8, y: 5, width: 3, height: 2 })?
+}
+
+test "a large upload offset does not wrap back inside the texture" {
+    let rect = ClipRect { x: 2147483647, y: 0, width: 12, height: 1 }
+    let result = try texture_region(Size { width: 14, height: 9 }, rect)
+    assert result is .Err(.OutOfBounds)
+}
+
+test "texture uploads reject negative origins" {
+    let rect = ClipRect { x: 0, y: -1, width: 1, height: 1 }
+    let result = try texture_region(Size { width: 3, height: 2 }, rect)
+    assert result is .Err(.OutOfBounds)
+}
+
+test "an empty upload is not a valid subimage" {
+    let rect = ClipRect { x: 0, y: 0, width: 0, height: 1 }
+    let result = try texture_region(Size { width: 3, height: 2 }, rect)
+    assert result is .Err(.InvalidSize)
+}
+
+test "a partial final pixel row never reaches the native pointer" {
+    let rect = ClipRect { x: 4, y: 1, width: 3, height: 2 }
+    let result = try pixel_upload(.Rgba8, Size { width: 7, height: 5 }, rect, 5)
+    assert result is .Err(.BufferTooSmall)
+}
+
+test "an RGBA slice cannot update an RGB texture" {
+    let rect = ClipRect { x: 1, y: 1, width: 2, height: 2 }
+    let result = try pixel_upload(.Rgb8, Size { width: 3, height: 4 }, rect, 4)
+    assert result is .Err(.FormatMismatch)
+}
+
+test "a vertical cubemap cannot have a leftover row" {
+    let result = try cube_layout(Size { width: 4, height: 25 }, .Vertical)
+    assert result is .Err(.InvalidSize)
+}
+
+test "a horizontal cubemap rejects rectangular faces" {
+    let result = try cube_layout(Size { width: 24, height: 3 }, .Horizontal)
+    assert result is .Err(.InvalidSize)
+}
+
+test "the two cross layouts keep their column and row order" {
+    assert cube_layout(Size { width: 15, height: 20 }, .Cross3x4)? == 3
+    assert cube_layout(Size { width: 20, height: 15 }, .Cross4x3)? == 4
+}
+
+test "a framebuffer failure is distinct from a device allocation failure" {
+    let result = try check_texture(4)
+    assert result is .Err(.IncompleteTarget)
+}
+
+test "texture status preserves unknown codes" {
+    let result = try check_texture(93)
+    assert result is .Err(.Unknown(93))
+}

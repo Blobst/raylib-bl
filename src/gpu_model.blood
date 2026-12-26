@@ -1,0 +1,106 @@
+namespace raylib
+
+pub linear struct GpuModel {
+    priv source: Model
+    priv textures: Vec<NativeTexture>
+    priv device: view TextureDevice
+}
+
+/// Drops only resources already uploaded. The CPU arrays stay owned by the model.
+priv fn detach_model(model: Model, uploaded: u64, textures: [NativeTexture]) needs { Graphics, Diagnostics } {
+    for i in 0..uploaded {
+        let raw = model.geometry[i].raw
+        Graphics.mesh_detach(mut raw)
+    }
+    for texture in textures { Graphics.close_texture(texture) }
+}
+
+/// Uploads each distinct mesh and decodes each stored diffuse image once. Consumes the
+/// CPU model even on failure. Close the result or use `into_model` before closing the device.
+pub fn TextureDevice.take_model(device: TextureDevice, move model: Model) -> GpuModel from { device }
+    needs { Meshes, Images, Graphics, Diagnostics } fails { Mesh.Error, Image.Error, Texture.Error } {
+    errdefer Model.close(move model)
+    let textures = Vec.new<NativeTexture>()
+    let uploaded = 0u64
+    errdefer detach_model(model, uploaded, textures)
+    while uploaded < model.mesh_count() {
+        let raw = model.geometry[uploaded].raw
+        check_mesh(Graphics.mesh_upload(mut raw, model.bone_count() > 0))?
+        uploaded += 1
+    }
+    for bytes in model.images {
+        let image = Image.decode(bytes)?
+        defer Image.close(move image)
+        let raw = NativeTexture {}
+        check_texture(Graphics.upload(image.raw, 0, mut raw))?
+        textures.push(raw)
+    }
+    GpuModel { source: move model, textures: move textures, device }
+}
+
+/// Borrows the complete CPU model for inspection, bounds and picking.
+pub fn GpuModel.model(uploaded: GpuModel) -> view Model { uploaded.source }
+
+/// Edits a part without replacing any buffer. Assignments must reference existing meshes
+/// and materials. The same placement is used for drawing, bounds and picking.
+pub fn GpuModel.set_part(mut uploaded: GpuModel, index: u64, part: ModelPart) fails { Model.Error } {
+    uploaded.source.set_part(index, part)?
+}
+
+/// Releases device resources only. The returned model can outlive the device or be uploaded again.
+pub fn GpuModel.into_model(move uploaded: GpuModel) -> Model needs { Graphics, Diagnostics } {
+    let GpuModel { source, textures, device } = move uploaded
+    detach_model(source, source.mesh_count(), textures)
+    move source
+}
+
+/// Flushes pending draws and releases owned textures, geometry and buffers once.
+pub fn GpuModel.close(move uploaded: GpuModel) needs { Graphics, Diagnostics, Meshes } {
+    let model = GpuModel.into_model(move uploaded)
+    Model.close(move model)
+}
+
+/// Resolves a borrowed override or a model-owned diffuse map for this draw only.
+priv fn model_descriptor(uploaded: GpuModel, index: u64, overrides: [Material]) -> NativeMaterial fails { Material.Error } {
+    if index < overrides.len() { return material_descriptor(overrides[index])? }
+    let surface = uploaded.source.surfaces[index]
+    let descriptor = NativeMaterial { tint: surface.tint }
+    if surface.image is .Some(image) { descriptor.maps[0] = uploaded.textures[image] }
+    descriptor
+}
+
+/// Composes placements in local-to-world order. A later draw failure cannot undo earlier submissions.
+priv fn submit_model(uploaded: GpuModel, transform: Matrix, tint: Color, overrides: [Material])
+    needs { CameraMath, ColorMath, Graphics, Diagnostics } fails { Material.Error } {
+    if !model_affine(transform) { fail .InvalidTransform }
+    for part in uploaded.source.parts {
+        let material = model_descriptor(uploaded, part.material, overrides)?
+        material.tint = material.tint.tint(tint)
+        let matrix = part.transform.then(transform)
+        let double_sided = uploaded.source.surfaces[part.material].double_sided
+        check_material(Graphics.model_part(uploaded.source.geometry[part.mesh].raw, matrix, material, double_sided))?
+    }
+}
+
+/// Draws every placement using its assigned surface and a single multiplicative tint.
+/// Supply an affine world transform. Earlier parts remain drawn if a subsequent part fails.
+pub fn Scene3D.draw_model(scene: Scene3D, uploaded: GpuModel, transform: Matrix, tint: Color)
+    needs { CameraMath, ColorMath, Graphics, Diagnostics } fails { Material.Error } {
+    submit_model(uploaded, transform, tint, [])?
+}
+
+/// Replaces material slots starting at zero for this draw only. Higher slots retain their
+/// stored appearance. Surface sidedness is preserved. All shaders and textures are borrowed, just like `draw_material`.
+pub fn Scene3D.draw_model_materials(scene: Scene3D, uploaded: GpuModel, transform: Matrix, overrides: [Material])
+    needs { CameraMath, ColorMath, Graphics, Diagnostics } fails { Material.Error } {
+    submit_model(uploaded, transform, WHITE, overrides)?
+}
+
+/// Draws the triangle edges with the assigned surfaces and tint, restoring filled drawing
+/// even on error. Uses the same transforms and depth test as `draw_model`.
+pub fn Scene3D.draw_model_wires(scene: Scene3D, uploaded: GpuModel, transform: Matrix, tint: Color)
+    needs { CameraMath, ColorMath, Graphics, Diagnostics } fails { Material.Error } {
+    Graphics.model_wire(true)
+    defer Graphics.model_wire(false)
+    submit_model(uploaded, transform, tint, [])?
+}

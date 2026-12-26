@@ -1,0 +1,245 @@
+namespace raylib
+
+/// Supplies a scoped token for cached input only. No device is opened or polled.
+priv fn cached_input(read: |Window| -> () fails E) fails E {
+    let token = Window { frames: 0, textures: TextureDevice { anchor: 0 } }
+    defer release_input_token(move token)
+    read(token)?
+}
+
+/// Consumes the test token without invoking platform teardown.
+priv fn release_input_token(move token: Window) {
+    let Window { frames, textures } = move token
+    let TextureDevice { anchor } = move textures
+}
+
+test "replay rejects both ends of the keyboard index range" {
+    for code in [-1i32, 0, 512] {
+        let result = try input_event(NativeInputEvent { kind: 2, a: code })
+        assert result is .Err(.InvalidParameter)
+    }
+}
+
+test "replay preserves unnamed keyboard codes" {
+    assert input_event(NativeInputEvent { kind: 1, a: 311 })? == .KeyState { key: .Unmapped(311), down: false }
+}
+
+test "replay rejects a mouse button past the native array" {
+    let result = try input_event(NativeInputEvent { kind: 6, a: 8 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay rejects negative touch indices" {
+    let result = try input_event(NativeInputEvent { kind: 16, a: -1, b: 11, c: 27 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay rejects a fifth gamepad slot" {
+    let result = try input_event(NativeInputEvent { kind: 9, a: 4 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay rejects unknown gamepad buttons" {
+    let result = try input_event(NativeInputEvent { kind: 12, a: 1, b: 18 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay rejects axes outside the GLFW layout" {
+    let result = try input_event(NativeInputEvent { kind: 13, a: 1, b: 6 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay rejects a fixed point axis beyond full deflection" {
+    let result = try input_event(NativeInputEvent { kind: 13, a: 1, b: 0, c: 32769 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay rejects a gesture mask instead of a single gesture" {
+    let result = try input_event(NativeInputEvent { kind: 17, a: 5 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay rejects a nonzero spare parameter" {
+    let result = try input_event(NativeInputEvent { kind: 7, a: 15, b: 27, d: 2 })
+    assert result is .Err(.InvalidParameter)
+}
+
+test "replay preserves press, hold and release across an idle gap" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("c 2\ne 0 2 65 0 0 0\ne 2 1 65 0 0 0")?
+            let player = track.replay()
+            assert player.next(window) { state => assert state.is_key_pressed(.A) }
+            assert player.next(window) { state =>
+                assert state.is_key_down(.A)
+                assert !state.is_key_pressed(.A)
+            }
+            assert player.next(window) { state => assert state.is_key_released(.A) }
+            assert !player.next(window) { _ => assert false }
+        }?
+    }
+}
+
+test "replay restores the live keyboard even when the reader fails" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("c 1\ne 0 2 301 0 0 0")?
+            let player = track.replay()
+            let result = try player.next(window) { state =>
+                assert state.is_key_down(.F12)
+                fail std.Overflow {}
+            }
+            assert result is .Err(_)
+            assert !window.is_key_down(.F12)
+            assert player.position() == 1
+        }?
+    }
+}
+
+test "replay gamepad axes return to rest on the next idle frame" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("# raylib-bl frames 2\nc 1\ne 0 13 2 5 16384 0")?
+            let player = track.replay()
+            assert player.next(window) { state => assert state.gamepad_axis(2, .RightTrigger) == 0.5 }
+            assert player.next(window) { state => assert state.gamepad_axis(2, .RightTrigger) == -1.0 }
+            assert !window.is_gamepad_available(2)
+        }?
+    }
+}
+
+test "replay clears scroll deltas without losing held buttons" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("# raylib-bl frames 2\nc 2\ne 0 6 1 0 0 0\ne 0 8 3 -7 0 0")?
+            let player = track.replay()
+            assert player.next(window) { state =>
+                assert state.mouse_wheel().y == -7.0
+                assert state.is_mouse_button_pressed(.Right)
+            }
+            assert player.next(window) { state =>
+                assert state.mouse_wheel().y == 0.0
+                assert state.is_mouse_button_down(.Right)
+                assert !state.is_mouse_button_up(.Right)
+            }
+        }?
+    }
+}
+
+/// Records the next presented state without polling any desktop input.
+priv fn record_sample(window: Window, mut player: InputReplay, mut recorder: InputRecorder)
+    needs { Input } fails { InputRecording.Error } {
+    assert player.next(window) { state => recorder.capture(state)? }?
+}
+
+test "recording captures held keys and identical consecutive wheel deltas" {
+    provide { Input } {
+        let window = Window { frames: 0, textures: TextureDevice { anchor: 0 } }
+        defer release_input_token(move window)
+        let track = InputRecording.decode("c 4\ne 0 2 65 0 0 0\ne 0 8 -3 5 0 0\ne 1 8 -3 5 0 0\ne 2 1 65 0 0 0")?
+        let player = track.replay()
+        let recorder = InputRecorder.new()
+        for i in 0..3 {
+            record_sample(window, mut player, mut recorder)?
+        }
+        let copy = InputRecorder.finish(move recorder)
+        assert copy.frame_count() == 3
+        assert copy.event_count() == 5
+        assert copy.event(2) == .Some(RecordedInput { frame: 1, event: .KeyState { key: .Known(.A), down: true } })
+        assert copy.event(3) == track.event(2)
+        assert copy.event(4) == track.event(3)
+    }
+}
+
+test "recording never appends half a frame when full" {
+    let track = InputRecording { frames: 1, events: Vec.filled(16383, NativeInputEvent { kind: 2, a: 65 }) }
+    let both = [NativeInputEvent { kind: 1, a: 65, frame: 1 }; 2]
+    let result = try append_input(mut track, both)
+    assert result is .Err(.Full)
+    assert track.event_count() == 16383
+    assert track.frame_count() == 1
+}
+
+test "nested playback restores the outer cursor independently of live input" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("c 2\ne 0 2 65 0 0 0\ne 1 1 65 0 0 0")?
+            let first = track.replay()
+            let second = track.replay()
+            assert second.next(window) { state => assert state.is_key_pressed(.A) }
+            assert first.next(window) { outer =>
+                assert second.next(outer) { inner => assert inner.is_key_released(.A) }
+                assert outer.is_key_pressed(.A)
+            }
+            assert !window.is_key_down(.A)
+        }?
+    }
+}
+
+test "replay controller disconnect drops held buttons without fabricating releases" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("c 3\ne 0 12 3 7 0 0\ne 1 10 3 0 0 0\ne 2 9 3 0 0 0")?
+            let player = track.replay()
+            assert player.next(window) { state => assert state.is_gamepad_button_down(3, .FaceDown) }
+            assert player.next(window) { state =>
+                assert !state.is_gamepad_available(3)
+                assert !state.is_gamepad_button_released(3, .FaceDown)
+            }
+            assert player.next(window) { state => assert state.is_gamepad_button_up(3, .FaceDown) }
+        }?
+    }
+}
+
+test "recording a controller disconnect does not reconnect through stale button events" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("c 2\ne 0 12 2 7 0 0\ne 1 10 2 0 0 0")?
+            let player = track.replay()
+            let recorder = InputRecorder.new()
+            record_sample(window, mut player, mut recorder)?
+            record_sample(window, mut player, mut recorder)?
+            let copy = InputRecorder.finish(move recorder)
+            assert copy.event_count() == 3
+            assert copy.event(2) == track.event(1)
+        }?
+    }
+}
+
+test "replay resets recognition after one sample" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("# raylib-bl frames 2\nc 1\ne 0 17 2 0 0 0")?
+            let player = track.replay()
+            assert player.next(window) { state => assert state.gesture() == .Some(.DoubleTap) }
+            assert player.next(window) { state => assert state.gesture().is_none() }
+        }?
+    }
+}
+
+test "replay counts only one mouse contact while two buttons are held" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("c 4\ne 0 6 0 0 0 0\ne 0 6 1 0 0 0\ne 1 5 0 0 0 0\ne 2 5 1 0 0 0")?
+            let player = track.replay()
+            assert player.next(window) { state => assert state.touch_point_count() == 1 }
+            assert player.next(window) { state => assert state.touch_point_count() == 1 }
+            assert player.next(window) { state => assert state.touch_point_count() == 0 }
+        }?
+    }
+}
+
+test "recording keeps idle frames without inventing input" {
+    provide { Input } {
+        cached_input() { window =>
+            let track = InputRecording.decode("# raylib-bl frames 2\nc 0")?
+            let player = track.replay()
+            let recorder = InputRecorder.new()
+            record_sample(window, mut player, mut recorder)?
+            record_sample(window, mut player, mut recorder)?
+            let copy = InputRecorder.finish(move recorder)
+            assert copy.frame_count() == 2
+            assert copy.event_count() == 0
+        }?
+    }
+}

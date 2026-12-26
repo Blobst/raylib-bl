@@ -1,0 +1,36 @@
+namespace benchmarks.colors
+
+priv const DST: raylib.Color = raylib.Color { r: 37, g: 173, b: 233, a: 209 }
+priv const TINT: raylib.Color = raylib.Color { r: 149, g: 211, b: 79, a: 231 }
+
+/// Changes just the red channel of a tinted color on each iteration.
+priv fn tint_red(count: u64) -> u64 needs { raylib.ColorMath } {
+    let src = raylib.Color { r: 0, g: 107, b: 211, a: 149 }
+    let hits = 0u64
+    for i in 0..count {
+        src.r = (i & 255).to_u8()
+        let c = src.tint(TINT)
+        if c.r > c.g { hits = hits.wrapping_add(1u64) }
+    }
+    hits
+}
+
+/// Changes the source opacity while blending over a translucent destination.
+priv fn blend_alpha(count: u64) -> u64 needs { raylib.ColorMath } {
+    let src = raylib.Color { r: 251, g: 107, b: 211, a: 0 }
+    let hits = 0u64
+    for i in 0..count {
+        src.a = (i & 255).to_u8()
+        let c = DST.alpha_blend(src, TINT)
+        if c.r > c.b { hits = hits.wrapping_add(1u64) }
+    }
+    hits
+}
+
+/// Measures public tint and compositing operations without a drawing context.
+pub fn main() fails { std.sys.IoError } {
+    provide { raylib.ColorMath, std.sys.Host } {
+        benchmarks.report("tint_red", benchmarks.measure { count => tint_red(count) })?
+        benchmarks.report("blend_alpha", benchmarks.measure { count => blend_alpha(count) })?
+    }
+}

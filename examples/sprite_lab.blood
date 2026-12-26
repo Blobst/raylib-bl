@@ -1,0 +1,180 @@
+namespace examples.sprite_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+priv const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 151, b: 118 }
+priv const CREAM: raylib.Color = raylib.Color { r: 255, g: 243, b: 207 }
+priv const RUST: raylib.Color = raylib.Color { r: 198, g: 71, b: 40 }
+priv const FUR: raylib.Color = raylib.Color { r: 255, g: 119, b: 44 }
+priv const ZERO: raylib.Vector2 = raylib.Vector2 { x: 0.0, y: 0.0 }
+
+/// Paints a small pixel-art mask into one cell of the sheet.
+priv fn stamp(mut atlas: raylib.Image, x: i32, y: i32, rows: [str]) needs { raylib.Images } {
+    for j in 0..rows.len() {
+        for i in 0..rows[j].len() {
+            let color = match rows[j].byte(i) {
+                35 => INK, 43 => RUST, 111 => FUR, 42 => CREAM, _ => raylib.BLANK,
+            }
+            if color != raylib.BLANK { atlas.draw_pixel_at(x + i.to_i32(), y + j.to_i32(), color) }
+        }
+    }
+}
+
+/// Moves a paw through the stride, keeping the upper leg attached to the body.
+priv fn leg(mut atlas: raylib.Image, x: i32, y: i32, step: u64, color: raylib.Color) needs { raylib.Images } {
+    let dx = [-4i32, -3, -1, 2, 4, 3, 1, -2][step]
+    let dy = [2i32, 4, 5, 4, 2, 2, 3, 2][step]
+    for i in 0..3 {
+        let start = x + i.to_i32()
+        atlas.draw_line_at(start, y, start + dx, y + dy, color)
+    }
+    atlas.draw_rectangle_at(x + dx, y + dy, 4, 2, INK)
+}
+
+/// Builds all eight poses once, with the tail, feet and ears moving out of phase.
+priv fn foxes() -> raylib.Image needs { raylib.Images } fails { raylib.Image.Error } {
+    let atlas = raylib.Image.solid(256, 24, raylib.BLANK)?
+    for i in 0..8 {
+        let x = i.to_i32() * 32
+        let y = [0i32, 1, 2, 1, 0, 1, 2, 1][i]
+        let tail = [1i32, 0, 0, 1, 2, 3, 3, 2][i]
+        stamp(mut atlas, x, 7 + tail, [
+            "###", "#**###", ".#****###", ".#***oooo##", "..#**oooooo##",
+            "..#*ooooooooo#", "...#ooooooo+++#", "....##++++++##", "......######"
+        ])
+        leg(mut atlas, x + 13, y + 14, (i + 3) % 8, RUST)
+        leg(mut atlas, x + 20, y + 14, (i + 7) % 8, RUST)
+        leg(mut atlas, x + 11, y + 14, i, FUR)
+        leg(mut atlas, x + 19, y + 14, (i + 4) % 8, FUR)
+        stamp(mut atlas, x + 9, y + 8, [
+            ".....#########", "...##ooooooooo#", "..#ooooooooooo*#", ".#ooooooooooo**#",
+            ".#oooooooooo***#", "#oooooooooo****#", "#ooooo++++****#", ".#oo+******###", "..###.####"
+        ])
+        stamp(mut atlas, x + 17, y + 1, [
+            "##.....##", "#o#...#o#", "#oo###oo#", "#o+ooooo#", "#o+oooooo#", "#oooooooo#",
+            "#oooooo#oo#", "#oooooo#ooo###", ".#ooo**oooo**#", "#ooo********#", ".##*******##", "...#######"
+        ])
+    }
+    atlas
+}
+
+/// Renders a low-resolution forest and one pose into a 208 by 64 target.
+priv fn scene(frame: raylib.Frame, fox: raylib.Texture, source: raylib.Rectangle, scroll: i32)
+    needs { raylib.Graphics } {
+    let sky = raylib.Color { r: 52, g: 46, b: 111 }
+    let dusk = raylib.Color { r: 254, g: 148, b: 144 }
+    let ridge = raylib.Color { r: 62, g: 69, b: 128 }
+    let pine = raylib.Color { r: 28, g: 54, b: 87 }
+    let grass = raylib.Color { r: 38, g: 145, b: 136 }
+    frame.draw_vertical_gradient(0, 0, 208, 52, sky, dusk)
+    for i in 0..28 {
+        let x = ((i * 67 + 15) % 208).to_i32()
+        let y = (i * i % 23).to_i32() + 3
+        frame.draw_pixel_at(x, y, CREAM)
+        if i % 6 == 0 {
+            frame.draw_rectangle_at(x - 1, y, 3, 1, CREAM)
+            frame.draw_rectangle_at(x, y - 1, 1, 3, CREAM)
+        }
+    }
+    frame.draw_circle_at(164, 23, 13.0, CREAM)
+    frame.draw_rectangle_at(133, 27, 34, 1, PEACH)
+    frame.draw_rectangle_at(160, 30, 29, 2, PEACH)
+    for i in 0..208 {
+        let x = i.to_i32()
+        let h = ((x + 15) % 58 - 29).abs() / 2 + ((x + 6) % 12 - 6).abs() / 3
+        frame.draw_rectangle_at(x, 29 + h, 1, 23 - h, ridge)
+    }
+    for i in 0..31 {
+        let x = i.to_i32() * 8 - scroll % 8 - 8
+        let layers = 3 + ((i.to_i32() + scroll / 8) * 5 % 6)
+        for j in 0..layers.to_u64() {
+            let w = j.to_i32() + 1
+            frame.draw_rectangle_at(x - w, 52 - (layers - w + 1) * 3, w * 2, 3, pine)
+        }
+    }
+    frame.draw_rectangle_at(0, 52, 208, 12, INK)
+    frame.draw_rectangle_at(0, 52, 208, 4, grass)
+    frame.draw_rectangle_at(0, 52, 208, 1, MINT)
+    for i in 0..14 {
+        let x = 16 * i.to_i32() - (scroll * 2) % 16
+        frame.draw_rectangle_at(x, 56, 6, 2, grass)
+        frame.draw_rectangle_at(x + 9, 59, 4, 2, pine)
+        frame.draw_rectangle_at(x + 4, 50, 1, 2, MINT)
+        frame.draw_rectangle_at(x + 6, 49, 1, 3, MINT)
+    }
+    let dest = raylib.Rectangle { x: 72.0, y: 6.0, width: 64.0, height: 48.0 }
+    frame.draw_sprite(fox, source, dest, ZERO, 0.0, raylib.WHITE)
+}
+
+/// Presents the scene at four times its native resolution and highlights the current cell.
+priv fn lab(frame: raylib.Frame, mut target: raylib.RenderTexture, fox: raylib.Texture, sheet: raylib.SpriteSheet,
+            tick: u64, paused: bool, smooth: bool, mirror: bool)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    let active = tick % 8
+    let source = sheet.looping_frame(tick)
+    if mirror { source.width = -source.width }
+    let offset = (tick % 48).to_i32() * 2
+    frame.with_target(mut target) { layer => scene(layer, fox, source, if mirror { 96 - offset } else { offset }) }
+    frame.clear(INK)
+    frame.draw_text("Sprite lab", 32, 22, 36, raylib.WHITE)?
+    frame.draw_text("Frame  ${active + 1} / 8", 528, 30, 20, FAINT)?
+    let pill = raylib.Rectangle { x: 708.0, y: 21.0, width: 156.0, height: 38.0 }
+    frame.draw_rounded_rectangle(pill, 1.0, 8, MINT)
+    let mode = if smooth { "Bilinear" } else { "Point" }
+    let width = frame.measure_text(mode, 20)?.x.to_i32()
+    frame.draw_text(mode, 786 - width / 2, 30, 20, INK)?
+    frame.draw_transformed_texture(target.texture(), raylib.Vector2 { x: 32.0, y: 80.0 }, 0.0, 4.0, raylib.WHITE)
+    for i in 0..8 {
+        let x = 32 + i.to_i32() * 105
+        let dest = raylib.Rectangle { x: x.to_f32(), y: 366.0, width: 96.0, height: 72.0 }
+        frame.draw_rectangle_at(x, 358, 96, 88, raylib.Color { r: 32, g: 43, b: 66 })
+        frame.draw_sprite(fox, sheet.looping_frame(i), dest, ZERO, 0.0, raylib.WHITE)
+        if active == i { frame.draw_rectangle_at(x, 446, 96, 4, MINT) }
+    }
+    frame.draw_text(if paused { "Space  Play" } else { "Space  Pause" }, 32, 482, 20, PEACH)?
+    frame.draw_text("Arrows  Step", 284, 482, 20, MINT)?
+    frame.draw_text("F  Filter", 544, 482, 20, raylib.GOLD)?
+    frame.draw_text("M  Mirror", 740, 482, 20, raylib.WHITE)?
+}
+
+/// Plays an eight-frame animation. Step through individual cells or change the target filter.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.TextError, raylib.Frame.ScreenshotError,
+                      raylib.Texture.Error, raylib.Image.Error, std.Malformed } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • sprite lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let atlas = foxes()?
+        let fox = window.textures.take_image(move atlas)?
+        defer raylib.Texture.close(move fox)
+        let sheet = raylib.SpriteSheet.grid(fox.size(), 8, 1)?
+        let target = window.textures.render_texture(208, 64)?
+        defer raylib.RenderTexture.close(move target)
+        target.set_wrap(.Clamp)?
+        let tick = 0u64
+        let elapsed = 0.0f32
+        let paused = false
+        let mirror = false
+        let smooth = false
+        while !window.should_close() {
+            if window.is_key_pressed(.Space) { paused = !paused }
+            if window.is_key_pressed(.Left) { tick = (tick + 47) % 48; paused = true }
+            if window.is_key_pressed(.Right) { tick = (tick + 1) % 48; paused = true }
+            if window.is_key_pressed(.M) { mirror = !mirror }
+            if window.is_key_pressed(.F) {
+                smooth = !smooth
+                target.set_filter(if smooth { .Bilinear } else { .Point })?
+            }
+            if !paused {
+                elapsed += window.frame_time() * 10.0
+                let steps = elapsed.to_u64()
+                tick = (tick + steps) % 48
+                elapsed -= steps.to_f32()
+            }
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            lab(frame, mut target, fox, sheet, tick, paused, smooth, mirror)?
+        }
+    }
+}

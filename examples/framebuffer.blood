@@ -1,0 +1,26 @@
+namespace examples.framebuffer
+
+/// Renders a postcard without a display and writes a binary PPM image to stdout.
+pub fn main() fails { raylib.Framebuffer.OpenError, raylib.Framebuffer.BufferTooSmall,
+                      raylib.Frame.TextError, std.Malformed, std.sys.IoError } {
+    provide { raylib.Headless, std.sys.Host } {
+        let buffer = raylib.Framebuffer.open(320, 180)?
+        defer raylib.Framebuffer.close(move buffer)
+        buffer.draw() { frame =>
+            frame.clear(raylib.SKYBLUE)
+            frame.draw_circle(raylib.Vector2 { x: 250.0, y: 60.0 }, 32.0, raylib.GOLD)
+            frame.draw_rectangle(raylib.Rectangle { x: 0.0, y: 120.0, width: 320.0, height: 60.0 }, raylib.DARKBLUE)
+            frame.draw_text("Hello from memory!", 16, 140, 20, raylib.WHITE)?
+        }?
+        let pixels = Vec.filled(320 * 180, raylib.BLANK)
+        buffer.read_pixels(mut pixels)?
+        let image = std.bytes.Bytes.with_capacity(320 * 180 * 3 + 16)
+        image.push_str("P6\n320 180\n255\n")
+        for color in pixels {
+            image.push_byte(color.r)
+            image.push_byte(color.g)
+            image.push_byte(color.b)
+        }
+        std.sys.Stdio.write_out(image)?
+    }
+}

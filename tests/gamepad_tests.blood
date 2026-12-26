@@ -1,0 +1,76 @@
+namespace raylib
+
+test "D-pad buttons are numbered clockwise from up" {
+    assert gamepad_button_code(.DpadUp) == 1
+    assert gamepad_button_code(.DpadRight) == 2
+    assert gamepad_button_code(.DpadDown) == 3
+    assert gamepad_button_code(.DpadLeft) == 4
+}
+
+test "face buttons use positions rather than the GLFW letter order" {
+    assert gamepad_button_code(.FaceUp) == 5
+    assert gamepad_button_code(.FaceRight) == 6
+    assert gamepad_button_code(.FaceDown) == 7
+    assert gamepad_button_code(.FaceLeft) == 8
+}
+
+test "trigger buttons alternate with bumpers" {
+    assert gamepad_button_code(.LeftBumper) == 9
+    assert gamepad_button_code(.LeftTrigger) == 10
+    assert gamepad_button_code(.RightBumper) == 11
+    assert gamepad_button_code(.RightTrigger) == 12
+}
+
+test "center and thumb buttons follow raylib ordering" {
+    assert gamepad_button_code(.Back) == 13
+    assert gamepad_button_code(.Guide) == 14
+    assert gamepad_button_code(.Start) == 15
+    assert gamepad_button_code(.LeftStick) == 16
+    assert gamepad_button_code(.RightStick) == 17
+}
+
+test "each held button round trips to its polling code" {
+    for code in 1i32..18 {
+        if gamepad_button(code) is .Some(button) { assert gamepad_button_code(button) == code }
+        else { assert false }
+    }
+}
+
+test "no button and unknown native codes are absent" {
+    assert gamepad_button(0) is .None
+    assert gamepad_button(-1) is .None
+    assert gamepad_button(18) is .None
+}
+
+test "left and right sticks precede both analog triggers" {
+    assert gamepad_axis_code(.LeftX) == 0
+    assert gamepad_axis_code(.LeftY) == 1
+    assert gamepad_axis_code(.RightX) == 2
+    assert gamepad_axis_code(.RightY) == 3
+    assert gamepad_axis_code(.LeftTrigger) == 4
+    assert gamepad_axis_code(.RightTrigger) == 5
+}
+
+test "invalid controller slots do not report an up or a down state" {
+    provide { Input } {
+        assert !Input.gamepad_up(-1, 1)
+        assert !Input.gamepad_down(GAMEPAD_SLOTS, 1)
+        assert !Input.gamepad_available(GAMEPAD_SLOTS)
+        assert !Input.gamepad_mapped(-1)
+    }
+}
+
+test "unavailable controller axes use different stick and trigger defaults" {
+    provide { Input } {
+        assert Input.gamepad_axis(-1, 0) == 0.0
+        assert Input.gamepad_axis(GAMEPAD_SLOTS, 4) == -1.0
+        assert Input.gamepad_axis(-1, 5) == -1.0
+    }
+}
+
+test "a copied device name survives a reused native buffer" {
+    let bytes = [80u8, 97, 100, 0xc3, 0xa9, 0xff]
+    let name = decode_input_name(bytes, 5)?
+    bytes[0] = 0
+    assert name == .Some("Padé")
+}

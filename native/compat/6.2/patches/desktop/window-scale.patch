@@ -1,0 +1,26 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -1543,9 +1543,6 @@
+         glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
+ #endif
+-#if defined(_GLFW_WAYLAND) && !defined(_GLFW_X11)
+-        // GLFW 3.4+ defaults GLFW_SCALE_FRAMEBUFFER to TRUE,
+-        // causing framebuffer/window size mismatch on Wayland with display scaling
+-        glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
+-#endif
++        // raylib-bl: Disable automatic Wayland scaling in combined builds too.
++        if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
+     }
+
+@@ -2029,9 +2026,9 @@
+     // Framebuffer scaling is activated with: glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_TRUE);
+     CORE.Window.screenScale = MatrixScale(scalex, scaley, 1.0f);
+ 
+-#if !defined(__APPLE__) && !defined(_GLFW_WAYLAND)
++#if !defined(__APPLE__)
+     // On macOS and Linux-Wayland, mouse coords are already in logical space
+-    SetMouseScale(1.0f/scalex, 1.0f/scaley);
++    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) SetMouseScale(1.0f/scalex, 1.0f/scaley);
+ #endif
+ }
+ 

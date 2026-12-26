@@ -1,0 +1,32 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -225,14 +225,14 @@
+         // and considered by GetWindowScaleDPI()
+         FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
+ 
+-#if !defined(__APPLE__) && !defined(_GLFW_WAYLAND)
++#if !defined(__APPLE__)
+         // Make sure to restore render size considering HighDPI scaling
+         // NOTE: On Wayland, GLFW_SCALE_FRAMEBUFFER handles scaling, skip manual resize
+-        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
++        if ((glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) && FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
+         {
+             Vector2 scaleDpi = GetWindowScaleDPI();
+-            CORE.Window.screen.width = (unsigned int)(CORE.Window.screen.width*scaleDpi.x);
+-            CORE.Window.screen.height = (unsigned int)(CORE.Window.screen.height*scaleDpi.y);
++            CORE.Window.screen.width = (unsigned int)roundf(CORE.Window.screen.width*scaleDpi.x);
++            CORE.Window.screen.height = (unsigned int)roundf(CORE.Window.screen.height*scaleDpi.y);
+         }
+ #endif
+ 
+@@ -1755,8 +1755,8 @@
+         {
+             // Set screen size to logical pixel size, considering content scaling
+             Vector2 scaleDpi = GetWindowScaleDPI();
+-            CORE.Window.render.width = (int)(CORE.Window.screen.width*scaleDpi.x);
+-            CORE.Window.render.height = (int)(CORE.Window.screen.height*scaleDpi.y);
++            CORE.Window.render.width = (int)roundf(CORE.Window.screen.width*scaleDpi.x);
++            CORE.Window.render.height = (int)roundf(CORE.Window.screen.height*scaleDpi.y);
+             //TRACELOG(LOG_INFO, "DPI SCALING: %.2f, %.2f", scaleDpi.x, scaleDpi.y);
+ 
+             // Screen scaling matrix is required in case desired screen area is different from display area

@@ -1,0 +1,34 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -2149,7 +2149,13 @@
+     GestureEvent gestureEvent = { 0 };
+ 
+-    // Register touch actions
+-    if ((CORE.Input.Mouse.currentButtonState[button] == 1) && (CORE.Input.Mouse.previousButtonState[button] == 0)) gestureEvent.touchAction = TOUCH_ACTION_DOWN;
+-    else if ((CORE.Input.Mouse.currentButtonState[button] == 0) && (CORE.Input.Mouse.previousButtonState[button] == 1)) gestureEvent.touchAction = TOUCH_ACTION_UP;
++    // One cursor represents one contact. Comparing to the previous poll loses
++    // releases delivered in the same poll and double-counts overlapping buttons.
++    int contacts = 0;
++    for (int i = 0; i < MAX_MOUSE_BUTTONS; i++)
++        if (CORE.Input.Mouse.currentButtonState[i] == GLFW_PRESS) { contacts = 1; break; }
++    if (CORE.Input.Touch.pointCount == contacts) return;
++    CORE.Input.Touch.pointCount = contacts;
++    CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
++    gestureEvent.touchAction = contacts? TOUCH_ACTION_DOWN : TOUCH_ACTION_UP;
+ 
+     // NOTE: TOUCH_ACTION_MOVE event is registered in MouseCursorPosCallback()
+@@ -2162,5 +2168,6 @@
+ 
+     // Register touch points position, only one point registered
+-    gestureEvent.position[0] = GetMousePosition();
++    // Button and motion events must use the same coordinate system.
++    gestureEvent.position[0] = CORE.Input.Touch.position[0];
+ 
+     // Normalize gestureEvent.position[0] for CORE.Window.screen.width and CORE.Window.screen.height
+@@ -2184,4 +2191,6 @@
+     GestureEvent gestureEvent = { 0 };
+ 
++    // Hovering should not replace the cached drag vector.
++    if (CORE.Input.Touch.pointCount == 0) return;
+     gestureEvent.touchAction = TOUCH_ACTION_MOVE;
+ 

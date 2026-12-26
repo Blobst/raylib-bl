@@ -1,0 +1,46 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -584,5 +584,9 @@
+     }
+ 
+-    if (sizeInFrames > 0) audioBuffer->data = (unsigned char *)RL_CALLOC(sizeInFrames*channels*ma_get_bytes_per_sample(format), 1);
++    if (sizeInFrames > 0)
++    {
++        audioBuffer->data = (unsigned char *)RL_CALLOC(sizeInFrames, channels*ma_get_bytes_per_sample(format));
++        if (!audioBuffer->data) { RL_FREE(audioBuffer); return NULL; }
++    }
+ 
+     // Audio data runs through a format converter
+@@ -595,4 +599,5 @@
+     {
+         TRACELOG(LOG_WARNING, "AUDIO: Failed to create data conversion pipeline");
++        RL_FREE(audioBuffer->data);
+         RL_FREE(audioBuffer);
+         return NULL;
+@@ -607,4 +612,11 @@
+     audioBuffer->converterResidualCount = 0;
+     audioBuffer->converterResidual = (unsigned char*)RL_CALLOC(AUDIO_BUFFER_RESIDUAL_CAPACITY*ma_get_bytes_per_frame(format, channels), 1);
++    if (!audioBuffer->converterResidual)
++    {
++        ma_data_converter_uninit(&audioBuffer->converter, NULL);
++        RL_FREE(audioBuffer->data);
++        RL_FREE(audioBuffer);
++        return NULL;
++    }
+ 
+     // Init audio buffer values
+@@ -963,5 +975,5 @@
+ 
+         ma_uint32 frameCount = (ma_uint32)ma_convert_frames(NULL, 0, AUDIO_DEVICE_FORMAT, AUDIO_DEVICE_CHANNELS, AUDIO.System.device.sampleRate, NULL, frameCountIn, formatIn, wave.channels, wave.sampleRate);
+-        if (frameCount == 0) TRACELOG(LOG_WARNING, "SOUND: Failed to get frame count for format conversion");
++        if (frameCount == 0) return sound;
+ 
+         AudioBuffer *audioBuffer = LoadAudioBuffer(AUDIO_DEVICE_FORMAT, AUDIO_DEVICE_CHANNELS, AUDIO.System.device.sampleRate, frameCount, AUDIO_BUFFER_USAGE_STATIC);
+@@ -969,5 +981,6 @@
+         {
+             frameCount = (ma_uint32)ma_convert_frames(audioBuffer->data, frameCount, AUDIO_DEVICE_FORMAT, AUDIO_DEVICE_CHANNELS, AUDIO.System.device.sampleRate, wave.data, frameCountIn, formatIn, wave.channels, wave.sampleRate);
+-            if (frameCount == 0) TRACELOG(LOG_WARNING, "SOUND: Failed format conversion");
++            if (frameCount == 0) { UnloadAudioBuffer(audioBuffer); return sound; }
++            audioBuffer->sizeInFrames = frameCount;
+ 
+             sound.frameCount = frameCount;

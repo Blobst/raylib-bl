@@ -1,0 +1,183 @@
+namespace raylib
+
+test "uncompressed storage counts all channels at the native precision" {
+    provide { ColorMath } {
+        let formats = [PixelFormat.Grayscale, .GrayAlpha, .Rgb565, .Rgb8, .Rgba5551, .Rgba4444, .Rgba8,
+                       .R32, .Rgb32, .Rgba32, .R16, .Rgb16, .Rgba16]
+        let stride = [1u64, 2, 2, 3, 2, 2, 4, 4, 12, 16, 2, 6, 8]
+        for i in 0..formats.len() {
+            assert formats[i].data_size(3, 5)? == 15 * stride[i]
+        }
+    }
+}
+
+test "compressed pixel sizes use whole blocks even across partial edges" {
+    provide { ColorMath } {
+        let formats = [PixelFormat.Dxt1Rgb, .Dxt1Rgba, .Dxt3Rgba, .Dxt5Rgba, .Etc1Rgb, .Etc2Rgb,
+                       .Etc2EacRgba, .PvrtRgb, .PvrtRgba, .Astc4x4Rgba, .Astc8x8Rgba]
+        let bytes = [48u64, 48, 96, 96, 48, 48, 96, 48, 48, 96, 32]
+        for i in 0..formats.len() { assert formats[i].data_size(9, 5)? == bytes[i] }
+    }
+}
+
+test "PVRT storage has a two by two block minimum" {
+    provide { ColorMath } { assert PixelFormat.PvrtRgb.data_size(1, 1)? == 32 }
+}
+
+test "a single ASTC 8x8 texel still needs an entire block" {
+    provide { ColorMath } { assert PixelFormat.Astc8x8Rgba.data_size(1, 1)? == 16 }
+}
+
+test "empty levels cannot request storage" {
+    provide { ColorMath } {
+        let result = try PixelFormat.Rgba8.data_size(0, 10)
+        assert result is .Err(.InvalidSize)
+    }
+}
+
+test "the last size below raylib's signed byte limit fits" {
+    provide { ColorMath } { assert PixelFormat.GrayAlpha.data_size(1073741823, 1)? == 2147483646 }
+}
+
+test "the exact native signed maximum is not an allocatable byte count" {
+    provide { ColorMath } {
+        let result = try PixelFormat.Grayscale.data_size(2147483647, 1)
+        assert result is .Err(.TooLarge)
+    }
+}
+
+test "the largest dimensions cannot wrap to a small byte count" {
+    provide { ColorMath } {
+        let result = try PixelFormat.Rgba32.data_size(2147483647, 2147483647)
+        assert result is .Err(.TooLarge)
+    }
+}
+
+test "a grayscale pixel uses luminance rather than the red channel" {
+    provide { ColorMath } {
+        let bytes = [0u8]
+        PixelFormat.Grayscale.write_pixel(mut bytes, Color { r: 255, g: 0, b: 0 })?
+        assert bytes[0] == 76
+    }
+}
+
+test "gray alpha preserves its separate opacity byte" {
+    provide { ColorMath } {
+        let bytes = [0u8, 0]
+        PixelFormat.GrayAlpha.write_pixel(mut bytes, Color { r: 0, g: 255, b: 0, a: 31 })?
+        assert PixelFormat.GrayAlpha.read_pixel(bytes)? == Color { r: 149, g: 149, b: 149, a: 31 }
+    }
+}
+
+test "RGB8 ignores source alpha and leaves excess storage untouched" {
+    provide { ColorMath } {
+        let bytes = [0u8, 0, 0, 13]
+        PixelFormat.Rgb8.write_pixel(mut bytes, Color { r: 14, g: 82, b: 247, a: 99 })?
+        assert bytes == [14u8, 82, 247, 13]
+        assert PixelFormat.Rgb8.read_pixel(bytes)? == Color { r: 14, g: 82, b: 247 }
+    }
+}
+
+test "RGBA8 stores channels in byte order regardless of integer packing" {
+    provide { ColorMath } {
+        let bytes = [0u8; 4]
+        PixelFormat.Rgba8.write_pixel(mut bytes, Color.from_hex(0xd391ba20))?
+        assert bytes == [211u8, 145, 186, 32]
+        assert PixelFormat.Rgba8.read_pixel(bytes)?.to_hex() == 0xd391ba20
+    }
+}
+
+test "an unaligned RGB565 pixel quantizes green to six bits" {
+    provide { ColorMath } {
+        let bytes = [17u8, 0, 0, 23]
+        PixelFormat.Rgb565.write_pixel(mut bytes[1..3], Color { r: 255, g: 127, b: 0 })?
+        assert bytes[0] == 17 && bytes[3] == 23
+        assert PixelFormat.Rgb565.read_pixel(bytes[1..3])? == Color { r: 255, g: 125, b: 0 }
+    }
+}
+
+test "one bit alpha switches strictly above raylib's threshold of fifty" {
+    provide { ColorMath } {
+        let bytes = [0u8; 2]
+        let color = Color { r: 33, g: 71, b: 112, a: 50 }
+        PixelFormat.Rgba5551.write_pixel(mut bytes, color)?
+        assert PixelFormat.Rgba5551.read_pixel(bytes)?.a == 0
+        color.a = 51
+        PixelFormat.Rgba5551.write_pixel(mut bytes, color)?
+        assert PixelFormat.Rgba5551.read_pixel(bytes)?.a == 255
+    }
+}
+
+test "RGBA4444 rounds each component to its nearest four bit value" {
+    provide { ColorMath } {
+        let bytes = [0u8; 2]
+        PixelFormat.Rgba4444.write_pixel(mut bytes, Color { r: 5, g: 106, b: 254, a: 71 })?
+        assert PixelFormat.Rgba4444.read_pixel(bytes)? == Color { r: 0, g: 102, b: 255, a: 68 }
+    }
+}
+
+test "half floats with zero mantissas include negative zero and powers of two" {
+    provide { ColorMath } {
+        let bytes = [0u8, 128, 0, 56, 0, 60, 0, 52]
+        assert PixelFormat.Rgba16.read_pixel(bytes)? == Color { r: 0, g: 127, b: 255, a: 63 }
+    }
+}
+
+test "an unaligned float pixel can include a fractional alpha channel" {
+    provide { ColorMath } {
+        let bytes = [99u8, 0, 0, 128, 63, 0, 0, 0, 63, 0, 0, 0, 0, 0, 0, 128, 62]
+        assert PixelFormat.Rgba32.read_pixel(bytes[1..17])? == Color { r: 255, g: 127, b: 0, a: 63 }
+    }
+}
+
+test "a single half float channel becomes opaque gray" {
+    provide { ColorMath } {
+        assert PixelFormat.R16.read_pixel([0u8, 56])? == Color { r: 127, g: 127, b: 127 }
+    }
+}
+
+test "a NaN single precision pixel cannot reach the native cast" {
+    provide { ColorMath } {
+        let result = try PixelFormat.R32.read_pixel([0u8, 0, 192, 127])
+        assert result is .Err(.InvalidChannel)
+    }
+}
+
+test "a half float above one is rejected even in the last channel" {
+    provide { ColorMath } {
+        let result = try PixelFormat.Rgb16.read_pixel([0u8, 0, 0, 56, 1, 60])
+        assert result is .Err(.InvalidChannel)
+    }
+}
+
+test "a short read cannot fetch a partial floating point pixel" {
+    provide { ColorMath } {
+        let result = try PixelFormat.Rgb32.read_pixel([0u8; 11])
+        assert result is .Err(.BufferTooSmall)
+    }
+}
+
+test "a short write leaves all destination bytes untouched" {
+    provide { ColorMath } {
+        let bytes = [9u8, 21, 87]
+        let result = try PixelFormat.Rgba8.write_pixel(mut bytes, RED)
+        assert result is .Err(.BufferTooSmall)
+        assert bytes == [9u8, 21, 87]
+    }
+}
+
+test "compressed blocks are not independently readable pixels" {
+    provide { ColorMath } {
+        let result = try PixelFormat.Dxt1Rgb.read_pixel([0u8; 8])
+        assert result is .Err(.UnsupportedFormat)
+    }
+}
+
+test "unsupported float writes cannot silently succeed" {
+    provide { ColorMath } {
+        let bytes = [71u8; 16]
+        let result = try PixelFormat.Rgba32.write_pixel(mut bytes, BLUE)
+        assert result is .Err(.UnsupportedFormat)
+        assert bytes == [71u8; 16]
+    }
+}

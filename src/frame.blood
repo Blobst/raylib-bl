@@ -1,0 +1,90 @@
+namespace raylib
+
+pub linear struct Frame { priv number: view u64 }
+
+@derive(Copy, Eq)
+pub enum Frame.TextError { TooLong, DefaultFontUnavailable }
+
+@derive(Copy, Eq)
+pub enum Frame.ScreenshotError {
+    Open(std.os.Errno)
+    Write(std.os.Errno)
+    ShortWrite(std.os.Errno)
+    Close(std.os.Errno)
+    Export
+}
+
+/// Starts drawing and borrows the window until the frame finishes.
+/// Register `defer raylib.Frame.finish(move frame)?` before drawing.
+pub fn Window.begin_frame(mut window: Window) -> Frame
+    needs { WindowHost, Timing, Graphics, Diagnostics } {
+    window.frames += 1
+    Graphics.begin()
+    Frame { number: window.frames }
+}
+
+/// Clears color and depth inside the current clip or across the entire frame.
+pub fn Frame.clear(frame: Frame, color: Color) needs { Graphics } {
+    Graphics.clear(color)
+}
+
+/// Checks the signed byte count and terminates text for default-font drawing or measurement.
+priv fn frame_text(text: str) -> std.ffi.CStr
+    needs { std.mem.Arena } fails { Frame.TextError, std.Malformed } {
+    if text.len() > 2147483647 { fail .TooLong }
+    std.ffi.CStr.from_str(text)?
+}
+
+/// Measures built-in text before camera transforms, returning width in x and height in y.
+/// Uses raylib's multiline metrics with the same minimum size, spacing, glyph fallback
+/// and text errors as `draw_text`. Empty text measures zero on both axes.
+/// Line breaks alone add height but no width.
+pub fn Frame.measure_text(frame: Frame, text: str, size: i32) -> Vector2
+    needs { Graphics } fails { Frame.TextError, std.Malformed } {
+    let dimensions = Vector2 { x: 0.0, y: 0.0 }
+    provide { std.mem.Arena } {
+        if !Graphics.measure_text(frame_text(text)?, size, mut dimensions) {
+            fail .DefaultFontUnavailable
+        }
+    }
+    dimensions
+}
+
+/// Draws text at (x, y) in the current view using the built-in font.
+/// Sizes below 10 pixels round up to 10. Missing glyphs appear as question marks.
+/// An embedded NUL reports its byte offset in `std.Malformed`. Text longer than
+/// 2,147,483,647 bytes or an unavailable default font raises `Frame.TextError`.
+pub fn Frame.draw_text(frame: Frame, text: str, x: i32, y: i32, size: i32, color: Color)
+    needs { Graphics, Diagnostics } fails { Frame.TextError, std.Malformed } {
+    provide { std.mem.Arena } {
+        if !Graphics.text(frame_text(text)?, x, y, size, color) {
+            fail .DefaultFontUnavailable
+        }
+    }
+}
+
+/// Presents the frame, waits for the frame limit and polls input.
+/// With event waiting enabled this can block until the next window event.
+/// F12 writes a numbered PNG in the window's initial working directory and
+/// can overwrite an existing file. A screenshot failure still consumes the frame.
+/// File errors include the native errno, or zero if libc supplied none.
+pub fn Frame.finish(move frame: Frame)
+    needs { WindowHost, Graphics, Timing, Input, Screenshots, Diagnostics }
+    fails { Frame.ScreenshotError } {
+    let Frame { number } = move frame
+    let code = 0i32
+    let status = Graphics.finish(mut code)
+    check_screenshot(status, code)?
+}
+
+/// Accepts skipped and successful captures and identifies the failed export or file operation.
+priv fn check_screenshot(status: i32, code: i32) fails { Frame.ScreenshotError } {
+    match status {
+        0 | 1 => (),
+        2 => fail .Open(std.os.Errno { code }),
+        3 => fail .Write(std.os.Errno { code }),
+        4 => fail .ShortWrite(std.os.Errno { code }),
+        5 => fail .Close(std.os.Errno { code }),
+        _ => fail .Export,
+    }
+}

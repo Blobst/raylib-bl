@@ -1,0 +1,28 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -2396,5 +2396,6 @@
+ 
+     ma_uint32 subBufferSizeInFrames = (audioBuffer->sizeInFrames > 1)? audioBuffer->sizeInFrames/2 : audioBuffer->sizeInFrames;
+-    ma_uint32 currentSubBufferIndex = audioBuffer->frameCursorPos/subBufferSizeInFrames;
++    // Static sounds have no halves. The last frame of an odd-length sound otherwise indexes slot 2.
++    ma_uint32 currentSubBufferIndex = (audioBuffer->usage == AUDIO_BUFFER_USAGE_STATIC)? 0 : audioBuffer->frameCursorPos/subBufferSizeInFrames;
+ 
+     if (currentSubBufferIndex > 1) return 0;
+@@ -2503,4 +2504,5 @@
+ 
+             // Make sure the data in the cache is consumed, this can be optimized to use a cursor instead of a memmove()
++            if (!inputFramesProcessedThisIteration && !outputFramesProcessedThisIteration) break;
+             memmove(audioBuffer->converterResidual, audioBuffer->converterResidual + inputFramesProcessedThisIteration*bpf, (size_t)(AUDIO_BUFFER_RESIDUAL_CAPACITY - inputFramesProcessedThisIteration)*bpf);
+             audioBuffer->converterResidualCount -= (ma_uint32)inputFramesProcessedThisIteration; // Safe cast
+@@ -2533,4 +2535,5 @@
+             totalOutputFramesProcessed += (ma_uint32)outputFramesProcessedThisIteration;
+ 
++            if (!inputFramesProcessedThisIteration && !outputFramesProcessedThisIteration) break;
+             if (inputFramesInInternalFormatCount > inputFramesProcessedThisIteration)
+             {
+@@ -2595,4 +2598,5 @@
+ 
+                     ma_uint32 framesJustRead = ReadAudioBufferFramesInMixingFormat(audioBuffer, tempBuffer, framesToReadRightNow);
++                    if (framesJustRead == 0) break;
+                     if (framesJustRead > 0)
+                     {

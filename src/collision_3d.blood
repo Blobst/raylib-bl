@@ -1,0 +1,60 @@
+namespace raylib
+
+/// Compares squared distance with the squared sum of the radii. Tangency counts.
+pub fn Sphere.intersects(sphere: Sphere, other: Sphere) -> bool needs { Collision } {
+    Collision.spheres(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius,
+                      other.center.x, other.center.y, other.center.z, other.radius)
+}
+
+/// Tests closed axis-aligned boxes. Supply ordered minima and maxima on all axes.
+pub fn BoundingBox.intersects(box: BoundingBox, other: BoundingBox) -> bool needs { Collision } {
+    Collision.boxes(box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z, other)
+}
+
+/// Tests the nearest point on or inside an ordered box, including tangency.
+pub fn BoundingBox.intersects_sphere(box: BoundingBox, sphere: Sphere) -> bool needs { Collision } {
+    Collision.box_sphere(box, sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius)
+}
+
+/// Casts against a box of positive extent. Distance is in world units, independent of direction
+/// magnitude. A ray starting inside hits the exit with an inward normal. Misses, unusable
+/// directions and non-finite hit records return None, as for the other ray queries.
+pub fn Ray.hit_box(ray: Ray, box: BoundingBox) -> Option<RayHit> needs { Collision } {
+    let hit = RayHit {}
+    if Collision.ray_box(ray, box, mut hit) { return .Some(hit) }
+    .None
+}
+
+/// Casts against a positive-radius sphere. Interior starts return the exit with an inward
+/// normal. Distance is in world units. Misses and unusable directions return None.
+pub fn Ray.hit_sphere(ray: Ray, sphere: Sphere) -> Option<RayHit> needs { Collision } {
+    let hit = RayHit {}
+    if Collision.ray_sphere(ray, sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius, mut hit) {
+        return .Some(hit)
+    }
+    .None
+}
+
+/// Tests both faces. Winding determines the normal. Parallel rays and hits no farther
+/// than raylib's 0.000001 world-unit threshold return None.
+pub fn Ray.hit_triangle(ray: Ray, triangle: Triangle3D) -> Option<RayHit> needs { Collision } {
+    let hit = RayHit {}
+    if Collision.ray_triangle(ray, triangle.a, triangle.b, triangle.c, mut hit) { return .Some(hit) }
+    .None
+}
+
+/// Tests the triangles ABD and BCD in that order, returning the first hit in world units.
+/// Supply four coplanar vertices in counterclockwise order. Both faces are pickable.
+pub fn Ray.hit_quad(ray: Ray, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> Option<RayHit> needs { Collision } {
+    let hit = RayHit {}
+    if Collision.ray_quad(ray, a, b, c, d, mut hit) { return .Some(hit) }
+    .None
+}
+
+/// Tests both sides of every triangle under the supplied affine transform. Returns the nearest
+/// hit in world units, or None on a miss or unusable ray. No renderer or upload is required.
+pub fn Ray.hit_mesh(ray: Ray, mesh: Mesh, transform: Matrix) -> Option<RayHit> needs { Collision } {
+    let hit = RayHit {}
+    if Collision.ray_mesh(ray, mesh.raw, transform, mut hit) { return .Some(hit) }
+    .None
+}

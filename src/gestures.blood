@@ -1,0 +1,73 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Gesture { Tap, DoubleTap, Hold, Drag, SwipeRight, SwipeLeft, SwipeUp, SwipeDown, PinchIn, PinchOut }
+
+/// Maps individual gestures to raylib's filter bits.
+priv fn gesture_flag(gesture: Gesture) -> u32 {
+    match gesture {
+        .Tap => 1, .DoubleTap => 2, .Hold => 4, .Drag => 8,
+        .SwipeRight => 16, .SwipeLeft => 32, .SwipeUp => 64, .SwipeDown => 128,
+        .PinchIn => 256, .PinchOut => 512,
+    }
+}
+
+/// Decodes one recognition result, not a set of enabled flags.
+priv fn detected_gesture(code: i32) -> Option<Gesture> {
+    match code {
+        1 => .Some(.Tap), 2 => .Some(.DoubleTap), 4 => .Some(.Hold), 8 => .Some(.Drag),
+        16 => .Some(.SwipeRight), 32 => .Some(.SwipeLeft), 64 => .Some(.SwipeUp), 128 => .Some(.SwipeDown),
+        256 => .Some(.PinchIn), 512 => .Some(.PinchOut), _ => .None,
+    }
+}
+
+/// Combines the requested gestures without counting duplicate entries twice.
+priv fn gesture_mask(gestures: [Gesture]) -> u32 {
+    let mask = 0u32
+    for gesture in gestures { mask = mask | gesture_flag(gesture) }
+    mask
+}
+
+/// Replaces the recognition filter. Empty hides all results; every window starts with all enabled.
+/// Filtering affects `gesture` and `is_gesture_detected`, not the underlying timers or vectors.
+pub fn Window.set_gestures_enabled(mut window: Window, gestures: [Gesture]) needs { Input } {
+    Input.set_gestures(gesture_mask(gestures))
+}
+
+/// Tests a single enabled gesture without consuming it.
+pub fn Window.is_gesture_detected(window: Window, gesture: Gesture) -> bool needs { Input } {
+    Input.gesture_detected(gesture_flag(gesture))
+}
+
+/// Returns the current enabled gesture, or None. This is a snapshot, not an event queue.
+/// Desktop GLFW emits single-pointer gestures only. Pinches require a second contact.
+pub fn Window.gesture(window: Window) -> Option<Gesture> needs { Input } {
+    detected_gesture(Input.gesture())
+}
+
+/// Samples elapsed seconds since a tap became a hold. Returns zero outside a hold.
+pub fn Window.gesture_hold_duration(window: Window) -> f32 needs { Input, Timing } {
+    Input.gesture_hold_duration()
+}
+
+/// Returns displacement from the press, divided by screen width and height respectively.
+/// Positive Y points down. A new press resets the vector, not a release.
+pub fn Window.gesture_drag_vector(window: Window) -> Vector2 needs { Input } {
+    Input.gesture_drag_vector()
+}
+
+/// Returns raylib's cached release angle in degrees, counterclockwise from right.
+/// Updated on release for swipes, not continuously while dragging.
+pub fn Window.gesture_drag_angle(window: Window) -> f32 needs { Input } {
+    Input.gesture_drag_angle()
+}
+
+/// Returns the normalized vector from the first contact to the second. Always zero on GLFW.
+pub fn Window.gesture_pinch_vector(window: Window) -> Vector2 needs { Input } {
+    Input.gesture_pinch_vector()
+}
+
+/// Returns the two-contact angle in degrees counterclockwise from right. Always zero on GLFW.
+pub fn Window.gesture_pinch_angle(window: Window) -> f32 needs { Input } {
+    Input.gesture_pinch_angle()
+}

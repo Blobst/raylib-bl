@@ -1,0 +1,156 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Image.Filter { Nearest, Filtered }
+
+/// Converts the base level to one of the seven writable integer layouts.
+/// Like other edits this discards derived mipmaps. Native allocation failure preserves the original.
+pub fn Image.convert(mut image: Image, format: PixelFormat)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.format(mut image.raw, pixel_format_code(format)))?
+}
+
+/// Pads the right and bottom edges in place to the next power of two on each axis.
+/// The original pixels stay at the top left. Padding discards derived mipmaps; if both
+/// dimensions already fit, nothing changes. `TooLarge` or `Allocation` leaves the image intact.
+pub fn Image.pad_to_power_of_two(mut image: Image, fill: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.pot(mut image.raw, fill))?
+}
+
+/// Keeps a nonempty rectangle fully inside the base image. Outside rectangles fail without clipping.
+pub fn Image.crop(mut image: Image, rect: ClipRect)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.crop(mut image.raw, rect.x, rect.y, rect.width, rect.height))?
+}
+
+/// Crops to alpha strictly above a threshold in 0..1. Leaves an entirely transparent image intact.
+pub fn Image.alpha_crop(mut image: Image, threshold: f32)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.alpha_crop(mut image.raw, threshold))?
+}
+
+/// Replaces colors whose stored alpha is at or below a threshold in 0..1.
+/// Requires a layout with an alpha channel. One-bit alpha rounds the threshold at 0.5.
+pub fn Image.alpha_clear(mut image: Image, color: Color, threshold: f32)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.alpha_clear(mut image.raw, color, threshold))?
+}
+
+/// Replaces alpha with the luminance of a same-sized borrowed mask.
+/// The result is GrayAlpha for a grayscale destination, otherwise RGBA8.
+pub fn Image.alpha_mask(mut image: Image, mask: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.mask(mut image.raw, mask.raw))?
+}
+
+/// Multiplies RGB channels by their own alpha, preserving the original storage format.
+pub fn Image.alpha_premultiply(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.premultiply(mut image.raw))?
+}
+
+/// Applies raylib’s Gaussian approximation. Radius must be positive and fit both dimensions.
+pub fn Image.blur(mut image: Image, radius: i32)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.blur(mut image.raw, radius))?
+}
+
+/// Convolves RGBA with a nonempty square, row-major kernel, repeating edge pixels.
+/// Up to 256 by 256 finite weights are accepted with an absolute sum at most 1e38.
+pub fn Image.convolve(mut image: Image, kernel: [f32])
+    needs { Images } fails { Image.Error } {
+    check_image(Images.convolve(mut image.raw, kernel))?
+}
+
+/// Resamples to the given dimensions. Use `Nearest` for pixel art or `Filtered` for smooth scaling.
+pub fn Image.resize(mut image: Image, width: i32, height: i32, filter: Image.Filter)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.resize(mut image.raw, width, height, filter == .Nearest))?
+}
+
+/// Changes the canvas size and places the old top left at (x, y), filling uncovered pixels.
+/// The images must overlap. A nonzero offset with unchanged dimensions fails.
+pub fn Image.resize_canvas(mut image: Image, width: i32, height: i32, x: i32, y: i32, fill: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.canvas(mut image.raw, width, height, x, y, fill))?
+}
+
+/// Generates all smaller levels through 1×1. Calling again without editing does nothing.
+pub fn Image.generate_mipmaps(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.mipmaps(mut image.raw))?
+}
+
+/// Applies error diffusion into Rgb565, Rgba5551 or Rgba4444. Other targets fail.
+pub fn Image.dither(mut image: Image, format: PixelFormat)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.dither(mut image.raw, pixel_format_code(format)))?
+}
+
+/// Exchanges the top and bottom rows without changing format.
+pub fn Image.flip_vertical(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.flip_vertical(mut image.raw))?
+}
+
+/// Exchanges the left and right columns without changing format.
+pub fn Image.flip_horizontal(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.flip_horizontal(mut image.raw))?
+}
+
+/// Rotates exactly 90 degrees clockwise without interpolation.
+pub fn Image.rotate_cw(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.rotate_cw(mut image.raw))?
+}
+
+/// Rotates exactly 90 degrees counterclockwise without interpolation.
+pub fn Image.rotate_ccw(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.rotate_ccw(mut image.raw))?
+}
+
+/// Rotates clockwise with bilinear sampling into a resized canvas. Packed colors expand to RGBA8.
+/// Use the quarter-turn helpers for exact multiples of 90 degrees.
+pub fn Image.rotate(mut image: Image, degrees: i32)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.rotate(mut image.raw, degrees))?
+}
+
+/// Multiplies each channel by the corresponding tint channel.
+pub fn Image.tint(mut image: Image, color: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.tint(mut image.raw, color))?
+}
+
+/// Inverts the three color channels without changing alpha.
+pub fn Image.invert(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.invert(mut image.raw))?
+}
+
+/// Converts to grayscale and drops alpha.
+pub fn Image.grayscale(mut image: Image)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.grayscale(mut image.raw))?
+}
+
+/// Adjusts image contrast by an integer from -100 through 100.
+pub fn Image.contrast(mut image: Image, amount: i32)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.contrast(mut image.raw, amount))?
+}
+
+/// Offsets RGB by an integer from -255 through 255. Raylib maps negative results to 1.
+pub fn Image.brightness(mut image: Image, amount: i32)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.brightness(mut image.raw, amount))?
+}
+
+/// Replaces exact RGBA matches. Some alpha-bearing layouts expand to RGBA8.
+pub fn Image.replace_color(mut image: Image, before: Color, after: Color)
+    needs { Images } fails { Image.Error } {
+    check_image(Images.replace(mut image.raw, before, after))?
+}

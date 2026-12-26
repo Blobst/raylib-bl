@@ -1,0 +1,24 @@
+namespace examples.input_keys
+
+/// Moves a ball with the arrow keys at a speed based on elapsed frame time.
+pub fn main() fails { raylib.Window.OpenError, std.Malformed, raylib.Frame.TextError, raylib.Frame.ScreenshotError } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(800, 450, "raylib • keyboard input")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let position = raylib.Vector2 { x: 400.0, y: 225.0 }
+        while !window.should_close() {
+            let step = 120.0 * window.frame_time()
+            if window.is_key_down(.Right) { position.x += step }
+            if window.is_key_down(.Left) { position.x -= step }
+            if window.is_key_down(.Down) { position.y += step }
+            if window.is_key_down(.Up) { position.y -= step }
+
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(raylib.RAYWHITE)
+            frame.draw_text("Move the ball with the arrow keys", 10, 10, 20, raylib.DARKGRAY)?
+            frame.draw_circle(position, 50.0, raylib.MAROON)
+        }
+    }
+}

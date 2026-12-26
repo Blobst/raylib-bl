@@ -1,0 +1,171 @@
+namespace benchmarks.runner
+
+priv struct Invalid { message: str }
+@derive(Copy)
+priv struct Sample { time: f64, allocations: u64, bytes: u64, copies: u64 }
+priv struct Campaign {
+    expected: Map<str, u64>
+    signatures: Map<str, u64>
+    warmup: u64 = 0
+    calls: u64 = 0
+    csv: str
+}
+
+/// Expected hits per complete sweep. Drawing uses a nonzero vertex signature instead.
+priv fn workloads(flag: str) -> Map<str, u64> fails { Invalid } {
+    let cases: Vec<(str, u64)> = match flag {
+        "" => [
+            ("circle_rect", 141), ("rect_intersection", 145), ("point_polygon", 128),
+            ("point_rect", 128), ("point_circle", 65), ("point_triangle", 95),
+            ("rects", 159), ("circles", 81), ("segments", 97), ("point_segment", 19),
+            ("circle_segment", 145), ("spheres", 31), ("boxes", 145), ("box_sphere", 153),
+            ("ray_box", 129), ("ray_mesh", 129),
+        ],
+        "--splines" => [
+            ("linear_t", 134), ("basis_t", 245), ("catmull_rom_t", 235), ("quadratic_t", 125),
+            ("cubic_t", 110), ("quadratic_control", 174), ("cubic_control", 145),
+        ],
+        "--colors" => [("tint_red", 103), ("blend_alpha", 68)],
+        "--drawing" => [
+            ("pixel", 0), ("line", 0), ("thick_line", 0), ("rectangle", 0), ("rectangle_outline", 0),
+            ("triangle", 0), ("triangle_outline", 0), ("circle", 0), ("circle_outline", 0),
+            ("ellipse", 0), ("ellipse_outline", 0), ("texture", 0), ("sprite", 0), ("glyph", 0),
+            ("billboard", 0), ("billboard_region", 0), ("billboard_pro", 0),
+        ],
+        _ => fail Invalid { message: "Unknown suite: $flag" },
+    }
+    let expected = Map.new<str, u64>()
+    for pair in cases {
+        let (name, hits) = pair
+        expected.insert(name.clone(), hits)
+    }
+    move expected
+}
+
+/// Requires matching sweep sizes and results across all programs and all rounds.
+priv fn validate(mut run: Campaign, name: str, values: Vec<u64>) fails { Invalid } {
+    let expected = run.expected.lookup(name) ?? fail Invalid { message: "Unknown workload: $name" }
+    let warmup = values[0]
+    let calls = values[1]
+    if warmup == 0 || calls == 0 || warmup % 256 != 0 || calls % 256 != 0 || values[4] == 0 {
+        fail Invalid { message: "Invalid duration or sweep size: $name" }
+    }
+    if run.calls == 0 { run.warmup = warmup; run.calls = calls }
+    if warmup != run.warmup || calls != run.calls { fail Invalid { message: "Mismatched sweep sizes: $name" } }
+    if expected == 0 {
+        let signature = run.signatures.lookup(name) ?? values[3]
+        if signature == 0 || values[2] != signature || values[3] != signature {
+            fail Invalid { message: "Vertex signature mismatch: $name" }
+        }
+        run.signatures.insert(name.clone(), signature)
+    } else if values[2] != warmup / 256 * expected || values[3] != calls / 256 * expected {
+        fail Invalid { message: "Incorrect hit count: $name" }
+    }
+}
+
+/// Runs the timed binary unchanged. Only Blood samples include allocation and copy counters.
+priv fn collect(mut run: Campaign, mut round: Map<str, Sample>, directory: str, program: str, prefix: str)
+    needs { std.sys.Process } fails { std.sys.IoError, Invalid } {
+    let cmd = std.sys.command("$directory/$program")
+    cmd.stderr = .Inherit
+    let result = std.sys.Process.run_status(cmd)?
+    if !(result.status is .Code { code: 0 }) { fail Invalid { message: "$program: ${result.status}" } }
+    let lines = result.stdout.lines()
+    if lines.len() != run.expected.len() { fail Invalid { message: "$program: incorrect number of workloads" } }
+    let count = if program == "blood" { 8u64 } else { 5u64 }
+    for line in lines {
+        let fields = std.text.split_whitespace(line)
+        if fields.len() != count + 1 { fail Invalid { message: "$program: malformed sample: $line" } }
+        let name = fields[0]
+        let key = "$program:$name"
+        if round.contains(key) { fail Invalid { message: "Duplicate sample: $key" } }
+        let values = Vec.new<u64>()
+        run.csv.push("$prefix,$program,$name")
+        for i in 1..fields.len() {
+            let n: Option<u64> = try std.num.parse_u64(fields[i])
+            let value = n ?? fail Invalid { message: "$program: malformed value: $line" }
+            values.push(value)
+            run.csv.push(",$value")
+        }
+        validate(mut run, name, values)?
+        if count == 5 {
+            run.csv.push(",,,")
+            for i in 0..3 { values.push(0) }
+        }
+        let time = values[4].to_f64() / run.calls.to_f64()
+        run.csv.push(",")
+        std.text.push_f64_shortest(mut run.csv, time)
+        run.csv.push("\r\n")
+        round.insert(move key, Sample { time, allocations: values[5], bytes: values[6], copies: values[7] })
+    }
+}
+
+/// Right-aligns one number without truncating wide counters.
+priv fn column(s: str) -> str {
+    if s.len() >= 9 { return " $s" }
+    "${std.text.repeat(" ", 10 - s.len())}$s"
+}
+
+/// Pairs observations within each round before taking the median of the differences.
+priv fn summarize(rounds: Vec<Map<str, Sample>>, name: str) -> str fails { Invalid } {
+    let series = Vec.new<Vec<f64>>()
+    for i in 0..6 { series.push(Vec.new<f64>()) }
+    let allocations = 0u64
+    let bytes = 0u64
+    let copies = 0u64
+    for round in rounds {
+        let c = round.lookup("direct:$name") ?? fail Invalid { message: "Missing direct $name" }
+        let a = round.lookup("adapter:$name") ?? fail Invalid { message: "Missing adapter $name" }
+        let b = round.lookup("blood:$name") ?? fail Invalid { message: "Missing Blood $name" }
+        series[0].push(c.time)
+        series[1].push(a.time)
+        series[2].push(b.time)
+        series[3].push(a.time - c.time)
+        series[4].push(b.time - a.time)
+        series[5].push(b.time - c.time)
+        allocations = std.num.max(allocations, b.allocations)
+        bytes = std.num.max(bytes, b.bytes)
+        copies = std.num.max(copies, b.copies)
+    }
+    let row = "$name${std.text.repeat(" ", std.num.max(20u64, name.len()) - name.len())}"
+    for i in 0..series.len() {
+        std.perf.stats.sort_f64(mut series[i])
+        let median = std.perf.stats.median_sorted(series[i])
+        let sign = if i >= 3 && median >= 0.0 { "+" } else { "" }
+        row.push(column("$sign${std.text.fmt_f64_fixed_ties_even(median, 3)}"))
+    }
+    row.push(column("$allocations"))
+    row.push(column("$bytes"))
+    row.push(column("$copies"))
+    move row
+}
+
+/// Runs all six permutations and then reverses their order. Never publishes partial data.
+pub fn main() fails { std.sys.IoError, Invalid } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 2 || args.len() > 3 { fail Invalid { message: "Use make bench" } }
+        let flag = if args.len() == 3 { args[2] } else { "" }
+        let metric = if flag == "--drawing" { "signature" } else { "hits" }
+        let run = Campaign {
+            expected: workloads(flag)?, signatures: Map.new()
+            csv: "raylib_commit,round,program,workload,warmup,calls,warm_$metric,$metric,elapsed_ns,allocations,heap_bytes,buffer_copies,ns_per_call\r\n"
+        }
+        let rounds = Vec.new<Map<str, Sample>>()
+        let programs = ["direct", "adapter", "blood"]
+        let orders = [[0u64, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+        for i in 0..12u64 {
+            let round = Map.new<str, Sample>()
+            let order = if i < 6 { i } else { 11 - i }
+            for p in orders[order] { collect(mut run, mut round, args[0], programs[p], "${args[1]},${i + 1}")? }
+            rounds.push(move round)
+        }
+        std.sys.Stdio.write_out("${rounds.len()} rounds, ${run.warmup} warmup and ${run.calls} measured calls per sample\n")?
+        std.sys.Stdio.write_out("Median ns/call and paired differences (C: direct, A: adapter, B: Blood). Blood counters are maxima per batch.\n")?
+        std.sys.Stdio.write_out("Workload              Direct C   Adapter     Blood       A-C       B-A       B-C    Allocs    Heap B    Copies\n")?
+        for name in run.expected.keys_view() { std.sys.Stdio.write_out("${summarize(rounds, name)?}\n")? }
+        let path = "${args[0]}/latest.csv"
+        std.sys.write_text(path, run.csv)?
+        std.sys.Stdio.write_out("Raw samples saved to $path\n")?
+    }
+}

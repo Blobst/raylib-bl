@@ -1,0 +1,48 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -827,5 +827,9 @@
+ 
+             // NOTE: Forcing conversion to 16bit sample size on reading
+-            drwav_read_pcm_frames_s16(&wav, wave.frameCount, (drwav_int16 *)wave.data);
++            if (wave.data && drwav_read_pcm_frames_s16(&wav, wave.frameCount, (drwav_int16 *)wave.data) != wave.frameCount)
++            {
++                RL_FREE(wave.data);
++                wave.data = NULL;
++            }
+         }
+         else TRACELOG(LOG_WARNING, "WAVE: Failed to load WAV data");
+@@ -850,5 +854,9 @@
+ 
+             // NOTE: Get the number of samples to process (be careful! asking for number of shorts, not bytes!)
+-            stb_vorbis_get_samples_short_interleaved(oggData, info.channels, (short *)wave.data, wave.frameCount*wave.channels);
++            if (wave.data && stb_vorbis_get_samples_short_interleaved(oggData, info.channels, (short *)wave.data, wave.frameCount*wave.channels) != wave.frameCount)
++            {
++                RL_FREE(wave.data);
++                wave.data = NULL;
++            }
+             stb_vorbis_close(oggData);
+         }
+@@ -1142,4 +1150,5 @@
+     char *txtData = (char *)RL_CALLOC(waveDataSize*12 + 2000, sizeof(char));
+ 
++    if (!txtData) return false;
+     int byteCount = 0;
+     byteCount += sprintf(txtData + byteCount, "\n//////////////////////////////////////////////////////////////////////////////////\n");
+@@ -1261,4 +1270,5 @@
+ 
+     void *data = RL_CALLOC(frameCount*channels*(sampleSize/8), 1);
++    if (!data) return;
+ 
+     frameCount = (ma_uint32)ma_convert_frames(data, frameCount, formatOut, channels, sampleRate, wave->data, frameCountIn, formatIn, wave->channels, wave->sampleRate);
+@@ -1309,4 +1319,5 @@
+ 
+         void *data = RL_MALLOC(frameCount*wave->channels*wave->sampleSize/8);
++        if (!data) return;
+ 
+         memcpy(data, (unsigned char *)wave->data + (initFrame*wave->channels*wave->sampleSize/8), frameCount*wave->channels*wave->sampleSize/8);
+@@ -1325,4 +1336,5 @@
+ {
+     float *samples = (float *)RL_MALLOC(wave.frameCount*wave.channels*sizeof(float));
++    if (!samples) return NULL;
+ 
+     // NOTE: sampleCount is the total number of interlaced samples (including channels)

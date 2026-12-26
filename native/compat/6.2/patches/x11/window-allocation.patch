@@ -1,0 +1,28 @@
+--- a/src/external/glfw/src/x11_window.c
++++ b/src/external/glfw/src/x11_window.c
+@@ -2116,6 +2116,7 @@
+             longCount += 2 + images[i].width * images[i].height;
+ 
+         unsigned long* icon = _glfw_calloc(longCount, sizeof(unsigned long));
++        if (!icon) return;
+         unsigned long* target = icon;
+ 
+         for (int i = 0;  i < count;  i++)
+@@ -3089,6 +3090,7 @@
+ void _glfwSetClipboardStringX11(const char* string)
+ {
+     char* copy = _glfw_strdup(string);
++    if (!copy) return;
+     _glfw_free(_glfw.x11.clipboardString);
+     _glfw.x11.clipboardString = copy;
+ 
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -641,6 +641,7 @@
+     {
+         int valid = 0;
+         GLFWimage *icons = (GLFWimage *)RL_CALLOC(count, sizeof(GLFWimage));
++        if (!icons) { ErrorCallback(GLFW_OUT_OF_MEMORY, "Window icons"); return; }
+ 
+         for (int i = 0; i < count; i++)
+         {

@@ -1,0 +1,146 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeGltf {
+    data: u64 = 0, files: u64 = 0, placements: u64 = 0, group: u64 = 0
+    buffers: u64 = 0, images: u64 = 0, materials: u64 = 0, count: u64 = 0
+}
+
+@repr(C)
+priv struct NativePlacement { transform: Matrix, geometry: u64 = 0, material: u64 = 0 }
+
+/// Distinguishes unsupported features, bad data and allocation failures.
+priv fn check_gltf(status: i32) fails { Model.Error } {
+    match status {
+        0 => (), 2 => fail .TooLarge, 3 => fail .Allocation, 4 => fail .Unsupported, _ => fail .InvalidData,
+    }
+}
+
+/// Copies a file reference or embedded byte range before the import transaction ends.
+priv fn gltf_bytes(doc: NativeGltf, index: u64, size: u64) -> Vec<u8> needs { Meshes } {
+    let bytes = Vec.filled(size, 0u8)
+    Meshes.gltf_copy(doc, index, mut bytes)
+    move bytes
+}
+
+/// Loads external dependencies only under the caller's filesystem service.
+priv fn gltf_file(doc: NativeGltf, index: u64, size: u64, path: str) -> Vec<u8>
+    needs { Meshes, std.sys.Fs } fails { Model.Error, std.sys.IoError, std.Malformed } {
+    if path.is_empty() { fail .MissingAsset }
+    let name = std.text.from_utf8(gltf_bytes(doc, index, size))?
+    let bytes = read_asset(model_relative(path, name)?)?
+    if bytes.is_empty() { fail .InvalidData }
+    move bytes
+}
+
+priv const SKINNED_GEOMETRY: u64 = 0x8000000000000000u64
+
+/// Shares geometry across instances except when a rigid and a skinned node reference
+/// the same primitive. The high bit separates the two sets of vertex buffers.
+priv fn gltf_parts(doc: NativeGltf, mut model: Model) needs { Meshes } fails { Mesh.Error, Model.Error } {
+    let meshes = Map.new<u64, u64>()
+    let bindings = Vec.new<SkinBinding>()
+    for i in 0..doc.count {
+        let placement = NativePlacement { transform: Matrix.identity() }
+        Meshes.gltf_part(doc, i, mut placement)
+        let index = model.mesh_count()
+        if meshes.lookup(placement.geometry) is .Some(existing) {
+            index = existing
+        } else {
+            let raw = NativeMesh {}
+            check_mesh(Meshes.gltf_mesh(doc, i, mut raw))?
+            if placement.geometry >= SKINNED_GEOMETRY {
+                bindings.push(SkinBinding { placement: i, mesh: raw.data })
+            }
+            let mesh = Mesh { raw }
+            model.geometry.push_linear(move mesh)
+            meshes.insert(placement.geometry, index)
+        }
+        let _part = model.add_part(ModelPart { mesh: index, material: placement.material, transform: placement.transform })?
+    }
+    check_gltf(Meshes.gltf_skin(doc, model.clips.raw, bindings, mut model.skin))?
+}
+
+/// Collects only base-color images, resolving shared image indices once.
+priv fn gltf_surfaces(doc: NativeGltf, mut model: Model, path: str) needs { Meshes, std.sys.Fs }
+    fails { Model.Error, std.sys.IoError, std.Malformed } {
+    let images = Map.new<u64, u64>()
+    for i in 0..doc.materials {
+        let tint = WHITE
+        let image = 0u64
+        let double_sided = false
+        check_gltf(Meshes.gltf_surface(doc, i, mut tint, mut image, mut double_sided))?
+        let slot = model.add_material(tint)
+        model.surfaces[slot].double_sided = double_sided
+        if image == 0 { continue }
+        if images.lookup(image) is .Some(existing) {
+            model.surfaces[slot].image = .Some(existing)
+        } else {
+            let index = doc.buffers + image - 1
+            let external = false
+            let size = Meshes.gltf_size(doc, index, mut external)
+            let bytes = if external { gltf_file(doc, index, size, path)? } else { gltf_bytes(doc, index, size) }
+            images.insert(image, model.images.len())
+            model.surfaces[slot].image = .Some(model.images.len())
+            model.images.push(move bytes)
+        }
+    }
+}
+
+/// Validates numeric ranges and scene membership after supplying all sidecar buffers.
+priv fn open_gltf(path: str, bytes: [u8]) -> NativeGltf needs { Meshes, std.sys.Fs }
+    fails { Model.Error, std.sys.IoError, std.Malformed } {
+    let start = 0u64
+    // cgltf rejects a declared GLB size larger than the input but accepts smaller values.
+    if std.bytes.starts_with(bytes, b"glTF") {
+        if bytes.len() < 12 { fail .InvalidData }
+        let header = std.bytes.Reader.new(bytes[8..12])
+        let .Some(length) = header.u32_le() else { fail .InvalidData }
+        if length.to_u64() != bytes.len() { fail .InvalidData }
+    } else {
+        start = model_text_start(bytes)
+        if !std.bytes.starts_with(std.bytes.trim_ascii_start(bytes[start..]), b"{") { fail .InvalidData }
+    }
+    let doc = NativeGltf {}
+    check_gltf(Meshes.gltf_open(bytes[start..], mut doc))?
+    errdefer Meshes.gltf_close(doc)
+    for i in 0..doc.buffers {
+        let external = false
+        let size = Meshes.gltf_size(doc, i, mut external)
+        if external {
+            let buffer = gltf_file(doc, i, size, path)?
+            check_gltf(Meshes.gltf_supply(mut doc, i, buffer))?
+        }
+    }
+    check_gltf(Meshes.gltf_validate(mut doc))?
+    doc
+}
+
+/// Copies active geometry and animation data before releasing parser storage.
+priv fn load_gltf(path: str, bytes: [u8]) -> Model needs { Meshes, std.sys.Fs }
+    fails { Model.Error, Mesh.Error, std.sys.IoError, std.Malformed } {
+    let doc = open_gltf(path, bytes)?
+    defer Meshes.gltf_close(doc)
+    check_gltf(Meshes.gltf_scene(mut doc))?
+    let clips = gltf_animations(doc)?
+    let model = model_with_clips(move clips)
+    errdefer Model.close(move model)
+    gltf_surfaces(doc, mut model, path)?
+    gltf_parts(doc, mut model)?
+    move model
+}
+
+/// Decodes a trusted, self-contained glTF 2.0 or GLB from borrowed bytes.
+/// Supports triangles, node transforms, UV0, normals, base color and embedded maps.
+/// External files fail with `MissingAsset`; use `Model.load` for local companions.
+/// Supports one skin with up to 256 joints and four weights per vertex. Animation
+/// channels must target joint translation, rotation or scale. No morphs or sparse data.
+pub fn Model.decode_gltf(bytes: [u8]) -> Model needs { Meshes } fails { Model.Error, Mesh.Error } {
+    provide { std.sys.MemFs } {
+        try { load_gltf("", bytes)? } catch {
+            std.sys.IoError { .. } => fail Model.Error.MissingAsset,
+            std.Malformed { .. } => fail Model.Error.InvalidData,
+            _ => ?,
+        }
+    }
+}

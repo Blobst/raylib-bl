@@ -1,0 +1,100 @@
+namespace raylib
+
+test "image from pixels does not retain caller storage" {
+    provide { Images } {
+        let pixels = [BLUE, RED]
+        let image = Image.from_pixels(2, 1, pixels)?
+        defer Image.close(move image)
+        pixels[1] = WHITE
+        assert image.pixel(1, 0)? == RED
+    }
+}
+
+test "image duplicate has independent writable pixels" {
+    provide { Images } {
+        let image = Image.solid(2, 3, PINK)?
+        defer Image.close(move image)
+        let other = image.duplicate()?
+        defer Image.close(move other)
+        other.clear(BLUE)
+        assert image.pixel(1, 2)? == PINK
+    }
+}
+
+test "image rejects a pixel at the right boundary" {
+    provide { Images } {
+        let image = Image.solid(2, 3, RED)?
+        defer Image.close(move image)
+        let result = try image.pixel(2, 0)
+        assert result is .Err(.OutOfBounds)
+    }
+}
+
+test "image sub rectangle uses the original row stride" {
+    provide { Images } {
+        let image = Image.from_pixels(3, 2, [BLUE, RED, GREEN, BLANK, WHITE, GOLD])?
+        defer Image.close(move image)
+        let sub = image.sub_image(ClipRect { x: 1, y: 0, width: 1, height: 2 })?
+        defer Image.close(move sub)
+        assert sub.pixel(0, 0)? == RED && sub.pixel(0, 1)? == WHITE
+    }
+}
+
+test "image gray alpha channel one is opacity" {
+    provide { Images } {
+        let image = Image.from_bytes(2, 1, .GrayAlpha, [30u8, 32, 51, 121])?
+        defer Image.close(move image)
+        let channel = image.channel(1)?
+        defer Image.close(move channel)
+        assert channel.format() == .Grayscale && channel.pixel(1, 0)?.r == 121
+    }
+}
+
+test "image short read leaves output untouched" {
+    provide { Images } {
+        let image = Image.solid(2, 1, RED)?
+        defer Image.close(move image)
+        let out = [GOLD]
+        let result = try image.read_pixels(mut out)
+        assert result is .Err(.BufferTooSmall) && out[0] == GOLD
+    }
+}
+
+test "image byte copy stops after the base level" {
+    provide { Images } {
+        let image = Image.from_bytes(2, 1, .Grayscale, [31u8, 65])?
+        defer Image.close(move image)
+        image.generate_mipmaps()?
+        let bytes = [19u8; 3]
+        image.read_bytes(mut bytes)?
+        assert bytes[0] == 31 && bytes[1] == 65 && bytes[2] == 19
+    }
+}
+
+test "image palette omits transparent pixels and repeated entries" {
+    provide { Images } {
+        let image = Image.from_pixels(4, 1, [BLANK, RED, RED, GOLD])?
+        defer Image.close(move image)
+        let colors = [WHITE; 3]
+        assert image.palette(mut colors)? == 2
+        assert colors[0] == RED && colors[1] == GOLD && colors[2] == WHITE
+    }
+}
+
+test "image alpha bounds include the single last pixel" {
+    provide { Images } {
+        let image = Image.solid(4, 3, BLANK)?
+        defer Image.close(move image)
+        image.draw_pixel_at(3, 2, GOLD)
+        let bounds = image.alpha_border(0.0)?
+        assert bounds == .Some(ClipRect { x: 3, y: 2, width: 1, height: 1 })
+    }
+}
+
+test "image full alpha threshold has no qualifying border" {
+    provide { Images } {
+        let image = Image.solid(2, 3, WHITE)?
+        defer Image.close(move image)
+        assert image.alpha_border(1.0)? is .None
+    }
+}

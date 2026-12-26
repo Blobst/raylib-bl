@@ -1,0 +1,4 @@
+Package {
+    name: "examples"
+    deps: [Dep { name: "raylib", allow_ffi: true }]
+}

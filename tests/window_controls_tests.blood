@@ -1,0 +1,87 @@
+namespace raylib
+
+test "topmost maps to the GLFW floating flag in raylib" {
+    assert window_flag(.Topmost) == 0x1000
+}
+
+test "mouse passthrough uses its own runtime bit" {
+    assert window_flag(.MousePassthrough) == 0x4000
+}
+
+test "an unsupported display operation is not a GLFW failure" {
+    let result = try check_window(-1)
+    assert result is .Err(.Unsupported)
+}
+
+test "native window failure retains the GLFW platform cause" {
+    let result = try check_window(65544)
+    assert result is .Err(.Glfw(.PlatformError))
+}
+
+test "unknown negative status is not interpreted as a GLFW error" {
+    let result = try check_window(-101)
+    assert result is .Err(.Unknown(-101))
+}
+
+test "opposite size limits cannot silently cross" {
+    let result = try check_window(-6)
+    assert result is .Err(.ConflictingLimits)
+}
+
+test "resizing to zero is not a fullscreen request" {
+    let result = try check_window_size(0, 0, false)
+    assert result is .Err(.InvalidSize)
+}
+
+test "both size limits can be cleared together" {
+    check_window_size(0, 0, true)?
+}
+
+test "one zero dimension would silently unset both limits on Wayland" {
+    let result = try check_window_size(0, 300, true)
+    assert result is .Err(.InvalidSize)
+}
+
+test "a size wider than the X11 wire field is rejected" {
+    let result = try check_window_size(65536, 500, false)
+    assert result is .Err(.OutOfRange)
+}
+
+test "positions allow the entire signed X11 coordinate range" {
+    check_window_position(-32768, 32767)?
+}
+
+test "negative positions cannot wrap around X11" {
+    let result = try check_window_position(100, -32769)
+    assert result is .Err(.OutOfRange)
+}
+
+test "NaN opacity cannot reach GLFW" {
+    let result = try check_opacity(std.f32.NAN)
+    assert result is .Err(.InvalidOpacity)
+}
+
+test "opacity above one is rejected instead of clamped" {
+    let result = try check_opacity(1.01)
+    assert result is .Err(.InvalidOpacity)
+}
+
+test "transparent and opaque endpoints are valid" {
+    check_opacity(0.0)?
+    check_opacity(1.0)?
+}
+
+test "X11 icons include both size headers in the property budget" {
+    let first = icon_words(NativeImage { width: 16, height: 16, format: 7 }, 0)?
+    assert icon_words(NativeImage { width: 32, height: 24, format: 7 }, first)? == 1028
+}
+
+test "an RGB icon is rejected before native icon submission" {
+    let result = try icon_words(NativeImage { width: 16, height: 16, format: 4 }, 0)
+    assert result is .Err(.InvalidIcon)
+}
+
+test "an otherwise valid icon can exceed the remaining property budget" {
+    let result = try icon_words(NativeImage { width: 8, height: 8, format: 7 }, 65500)
+    assert result is .Err(.OutOfRange)
+}

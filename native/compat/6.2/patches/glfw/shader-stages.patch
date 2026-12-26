@@ -1,0 +1,65 @@
+--- a/src/rcore.c
++++ b/src/rcore.c
+@@ -1243,6 +1243,7 @@
+         // Shader could not be loaded but still loading the location points to avoid potential crashes
+         // NOTE: All locations set to -1 (no location found)
+         shader.locs = (int *)RL_CALLOC(RL_MAX_SHADER_LOCATIONS, sizeof(int));
++        if (!shader.locs) return shader;
+         for (int i = 0; i < RL_MAX_SHADER_LOCATIONS; i++) shader.locs[i] = -1;
+     }
+     else if (shader.id == rlGetShaderIdDefault()) shader.locs = rlGetShaderLocsDefault();
+@@ -1264,6 +1265,7 @@
+         // Load shader locations array
+         // NOTE: All locations set to -1 (no location)
+         shader.locs = (int *)RL_CALLOC(RL_MAX_SHADER_LOCATIONS, sizeof(int));
++        if (!shader.locs) return shader;
+         for (int i = 0; i < RL_MAX_SHADER_LOCATIONS; i++) shader.locs[i] = -1;
+ 
+         // Get handles to GLSL input attribute locations
+--- a/src/rlgl.h
++++ b/src/rlgl.h
+@@ -4224,9 +4224,12 @@
+         {
+             int length = 0;
+             char *log = (char *)RL_CALLOC(maxLength, sizeof(char));
+-            glGetShaderInfoLog(shaderId, maxLength, &length, log);
+-            TRACELOG(RL_LOG_WARNING, "SHADER: [ID %i] Compile error: %s", shaderId, log);
+-            RL_FREE(log);
++            if (log)
++            {
++                glGetShaderInfoLog(shaderId, maxLength, &length, log);
++                TRACELOG(RL_LOG_WARNING, "SHADER: [ID %i] Compile error: %s", shaderId, log);
++                RL_FREE(log);
++            }
+         }
+ 
+         // Unload object allocated by glCreateShader(),
+@@ -4328,6 +4331,12 @@
+         }
+         */
+     }
++    else
++    {
++        // One stage failed: the other custom stage still needs to be deleted.
++        if (vsCode && vertexShaderId) glDeleteShader(vertexShaderId);
++        if (fsCode && fragmentShaderId) glDeleteShader(fragmentShaderId);
++    }
+ #endif
+ 
+     return id;
+@@ -4376,9 +4385,12 @@
+         {
+             int length = 0;
+             char *log = (char *)RL_CALLOC(maxLength, sizeof(char));
+-            glGetProgramInfoLog(programId, maxLength, &length, log);
+-            TRACELOG(RL_LOG_WARNING, "SHADER: [ID %i] Link error: %s", programId, log);
+-            RL_FREE(log);
++            if (log)
++            {
++                glGetProgramInfoLog(programId, maxLength, &length, log);
++                TRACELOG(RL_LOG_WARNING, "SHADER: [ID %i] Link error: %s", programId, log);
++                RL_FREE(log);
++            }
+         }
+ 
+         glDeleteProgram(programId);

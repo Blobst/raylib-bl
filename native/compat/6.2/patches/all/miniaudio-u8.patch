@@ -1,0 +1,22 @@
+--- a/src/external/miniaudio.h
++++ b/src/external/miniaudio.h
+@@ -45300,6 +45300,6 @@
+     for (i = 0; i < count; i += 1) {
+         float x = (float)src_u8[i];
+-        x = x * 0.00784313725490196078f;    /* 0..255 to 0..2 */
+-        x = x - 1;                          /* 0..2 to -1..1 */
++        /* raylib-bl: match LoadWaveSamples and the PCM unsigned silence midpoint. */
++        x = (x - 128.0f) / 128.0f;
+ 
+         dst_f32[i] = x;
+@@ -46408,7 +46408,7 @@
+         x = ((x < -1) ? -1 : ((x > 1) ? 1 : x));    /* clip */
+         x = x + 1;                                  /* -1..1 to 0..2 */
+-        x = x * 127.5f;                             /* 0..2 to 0..255 */
+-
+-        dst_u8[i] = (ma_uint8)x;
++        x = x * 128.0f;                             /* raylib-bl: float zero maps to 128 */
++
++        dst_u8[i] = (ma_uint8)((x > 255.0f)? 255.0f : x);
+     }
+ }

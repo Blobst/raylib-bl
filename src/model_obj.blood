@@ -1,0 +1,212 @@
+namespace raylib
+
+priv const OBJ_BYTES: u64 = 67108864
+priv const MTL_BYTES: u64 = 4194304
+
+priv struct ObjAttributes {
+    positions: Vec<Vector3>
+    normals: Vec<Vector3>
+    uvs: Vec<Vector2>
+}
+
+/// Resolves companion assets relative to the referencing file. Rejects absolute names,
+/// schemes and parent components. This is not a sandbox against symlinks.
+priv fn model_relative(path: str, name: str) -> str fails { Model.Error } {
+    if name.is_empty() || name.starts_with("/") || name.contains(":") || name.contains("\\") || name.contains("\0") {
+        fail .InvalidData
+    }
+    for component in name.split("/") {
+        if component == ".." { fail .InvalidData }
+    }
+    std.path.join(std.path.parent(path) ?? "", name)
+}
+
+/// Tokenizes a single Wavefront line, accepting tabs, CRLF and trailing comments.
+priv fn obj_words(line: str) -> Vec<str> fails { Model.Error } {
+    if line.len() > 65536 { fail Model.Error.TooLarge }
+    let end = line.find("#") ?? line.len()
+    let words = Vec.new<str>()
+    for word in line[0..end].trim().replace("\t", " ").split(" ") {
+        if !word.is_empty() { words.push(word.clone()) }
+    }
+    move words
+}
+
+/// Narrows only finite values in the f32 range.
+priv fn obj_number(token: str) -> f32 fails { Model.Error } {
+    let n = try { std.num.parse_f64(token)? } catch { std.Malformed { .. } => fail .InvalidData }
+    if !n.is_finite() || n.abs() > 3.4028234663852886e38 { fail .InvalidData }
+    n.to_f32()
+}
+
+/// Resolves one-based and negative relative indices against the attribute count at the face.
+priv fn obj_index(token: str, count: u64) -> u64 fails { Model.Error } {
+    let n = try { std.num.parse_i64(token)? } catch {
+        std.Malformed { .. } => fail .InvalidData, std.Overflow { .. } => fail .InvalidData,
+    }
+    if n == 0 || n < -count.to_i64() || n > count.to_i64() { fail .InvalidData }
+    if n < 0 { return (count.to_i64() + n).to_u64() }
+    (n - 1).to_u64()
+}
+
+/// Decodes v, v/vt, v//vn or v/vt/vn. Like raylib, flips Wavefront V for top-left textures.
+priv fn obj_vertex(token: str, attrs: ObjAttributes) -> MeshVertex fails { Model.Error } {
+    let refs = token.split("/")
+    if refs.is_empty() || refs.len() > 3 { fail .InvalidData }
+    let vertex = MeshVertex { position: attrs.positions[obj_index(refs[0], attrs.positions.len())?] }
+    if refs.len() >= 2 && !refs[1].is_empty() {
+        vertex.uv = attrs.uvs[obj_index(refs[1], attrs.uvs.len())?]
+    } else if refs.len() == 2 { fail .InvalidData }
+    if refs.len() == 3 { vertex.normal = attrs.normals[obj_index(refs[2], attrs.normals.len())?] }
+    vertex
+}
+
+/// Rounds normalized diffuse channels to bytes, rejecting out-of-range coefficients.
+priv fn obj_channel(value: f32) -> u8 fails { Model.Error } {
+    if value < 0.0 || value > 1.0 { fail .InvalidData }
+    (value * 255.0 + 0.5).to_u8()
+}
+
+/// Reads diffuse MTL fields. Image bytes remain encoded until upload; repeated names share a slot.
+priv fn obj_library(mut model: Model, mut names: Map<str, u64>, mut maps: Map<str, u64>, path: str)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Model.Error } {
+    let text = std.sys.Fs.read_regular_bounded(path, MTL_BYTES)?.into_str()?
+    let current = 0u64
+    for line in text.lines() {
+        let fields = obj_words(line)?
+        if fields.is_empty() { continue }
+        let op = fields[0]
+        if op == "newmtl" {
+            if fields.len() != 2 || names.contains(fields[1]) { fail .InvalidData }
+            if names.len() >= 4096 { fail Model.Error.TooLarge }
+            current = model.add_material(WHITE)
+            names.insert(fields[1].clone(), current)
+        } else if op == "Kd" {
+            if current == 0 || fields.len() != 4 { fail .InvalidData }
+            model.surfaces[current].tint.r = obj_channel(obj_number(fields[1])?)?
+            model.surfaces[current].tint.g = obj_channel(obj_number(fields[2])?)?
+            model.surfaces[current].tint.b = obj_channel(obj_number(fields[3])?)?
+        } else if op == "d" || op == "Tr" {
+            if current == 0 || fields.len() != 2 { fail .InvalidData }
+            let a = obj_number(fields[1])?
+            model.surfaces[current].tint.a = obj_channel(if op == "d" { a } else { 1.0 - a })?
+        } else if op == "map_Kd" {
+            if current == 0 || fields.len() != 2 { fail .Unsupported }
+            let file = model_relative(path, fields[1])?
+            if maps.lookup(file) is .Some(existing) {
+                model.surfaces[current].image = .Some(existing)
+            } else {
+                let index = model.images.len()
+                let bytes = read_asset(file)?
+                if bytes.is_empty() { fail .InvalidData }
+                model.images.push(move bytes)
+                model.surfaces[current].image = .Some(index)
+                maps.insert(move file, index)
+            }
+        }
+    }
+}
+
+/// Commits one nonempty face run. The model owns its copied geometry immediately.
+priv fn obj_finish(mut model: Model, mut vertices: Vec<MeshVertex>, material: u64)
+    needs { Meshes } fails { Model.Error, Mesh.Error } {
+    if vertices.is_empty() { return }
+    if model.part_count() >= 4096 { fail Model.Error.TooLarge }
+    let mesh = Mesh.from_vertices(vertices, [])?
+    let part = model.add_mesh(move mesh)
+    model.parts[part].material = material
+    vertices.clear()
+}
+
+@derive(Copy, Eq)
+pub enum Model.UvOrigin { BottomLeft, TopLeft }
+
+/// Imports a trusted OBJ with an explicit source UV origin. `BottomLeft` flips V like
+/// `Model.load`. Use `TopLeft` to preserve the raw coordinates written by `Mesh.save_obj`.
+/// Splits convex faces by object, group and material. A non-regular file or an OBJ over
+/// 64 MiB fails with `std.sys.IoError`. Companion limits are the same as `Model.load`.
+pub fn Model.load_obj(path: str, origin: Model.UvOrigin) -> Model needs { Meshes, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, Model.Error, Mesh.Error } {
+    parse_obj(path, std.sys.Fs.read_regular_bounded(path, OBJ_BYTES)?.into_vec(), origin)?
+}
+
+/// Parses the original file buffer. OBJ has no magic number: the directive grammar,
+/// index checks and nonempty geometry requirement determine whether it is a model.
+priv fn parse_obj(path: str, move bytes: Vec<u8>, origin: Model.UvOrigin) -> Model needs { Meshes, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, Model.Error, Mesh.Error } {
+    if bytes.len() > OBJ_BYTES { fail Model.Error.TooLarge }
+    if std.bytes.find_byte_opt(bytes, 0).is_some() { fail .Unsupported }
+    let start = model_text_start(bytes)
+    let text = Vec.into_str(move bytes)?
+    let model = empty_model()
+    errdefer Model.close(move model)
+    let attrs = ObjAttributes { positions: [], normals: [], uvs: [] }
+    let vertices = Vec.new<MeshVertex>()
+    let names = Map.new<str, u64>()
+    let maps = Map.new<str, u64>()
+    let material = 0u64
+    let count = 0u64
+    for line in text[start..].lines() {
+        let fields = obj_words(line)?
+        if fields.is_empty() { continue }
+        let op = fields[0]
+        if op == "v" || op == "vn" {
+            if fields.len() != 4 { fail .InvalidData }
+            let point = Vector3 { x: obj_number(fields[1])?, y: obj_number(fields[2])?, z: obj_number(fields[3])? }
+            if op == "v" { attrs.positions.push(point) } else { attrs.normals.push(point) }
+        } else if op == "vt" {
+            if fields.len() != 3 { fail .InvalidData }
+            let v = obj_number(fields[2])?
+            attrs.uvs.push(Vector2 { x: obj_number(fields[1])?, y: if origin == .TopLeft { v } else { 1.0 - v } })
+        } else if op == "f" {
+            if fields.len() < 4 { fail .InvalidData }
+            count += (fields.len() - 3) * 3
+            if count > 1048576 { fail Model.Error.TooLarge }
+            let first = obj_vertex(fields[1], attrs)?
+            let previous = obj_vertex(fields[2], attrs)?
+            for i in 3u64..fields.len() {
+                let next = obj_vertex(fields[i], attrs)?
+                vertices.push(first)
+                vertices.push(previous)
+                vertices.push(next)
+                previous = next
+            }
+        } else if op == "mtllib" {
+            if fields.len() != 2 { fail .Unsupported }
+            obj_library(mut model, mut names, mut maps, model_relative(path, fields[1])?)?
+        } else if op == "usemtl" || op == "o" || op == "g" {
+            obj_finish(mut model, mut vertices, material)?
+            if op == "usemtl" {
+                if fields.len() != 2 { fail .InvalidData }
+                let .Some(index) = names.lookup(fields[1]) else { fail .MissingAsset }
+                material = index
+            }
+        } else if op != "s" { fail .Unsupported }
+    }
+    obj_finish(mut model, mut vertices, material)?
+    if model.part_count() == 0 { fail .InvalidData }
+    move model
+}
+
+/// Drops only appended slots. A library cannot change any previously defined material.
+priv fn rollback_library(mut model: Model, surfaces: u64, images: u64) {
+    while model.surfaces.len() > surfaces { let _slot = try model.surfaces.pop() }
+    while model.images.len() > images { let _image = try model.images.pop() }
+}
+
+/// Appends a trusted Wavefront material library and returns its names mapped to model slots.
+/// Reads regular files up to 4 MiB per MTL and 256 MiB per map; larger files fail with `std.sys.IoError`.
+/// Assign a slot to a part with `set_part`. Supports Kd, d, Tr and plain relative map_Kd.
+/// Image bytes are retained until model cleanup and decoded on upload. Failed imports
+/// leave all existing slots intact. Each call has its own name and image namespace.
+pub fn Model.load_materials(mut model: Model, path: str) -> Map<str, u64>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Model.Error } {
+    let surfaces = model.surfaces.len()
+    let images = model.images.len()
+    errdefer rollback_library(mut model, surfaces, images)
+    let names = Map.new<str, u64>()
+    let maps = Map.new<str, u64>()
+    obj_library(mut model, mut names, mut maps, path)?
+    if names.len() == 0 { fail .InvalidData }
+    move names
+}

@@ -1,0 +1,250 @@
+namespace benchmarks
+
+priv const TARGET: raylib.Rectangle = raylib.Rectangle { x: 64.0, y: 16.0, width: 128.0, height: 64.0 }
+
+/// Advances the moving coordinate by one pixel, wrapping after 255.
+priv fn next_x(x: f32) -> f32 {
+    let next = x + 1.0
+    if next == 256.0 { return 0.0 }
+    next
+}
+
+/// Sweeps a circle past both upper corners and the top edge.
+priv fn circle_rect(count: u64) -> u64 needs { raylib.Collision } {
+    let ball = raylib.Circle { center: raylib.Vector2 { x: 0.0, y: 12.0 }, radius: 8.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if ball.intersects_rectangle(TARGET) { hits = hits.wrapping_add(1u64) }
+        ball.center.x = next_x(ball.center.x)
+    }
+    hits
+}
+
+/// Counts overlaps at least eight pixels wide, reading the optional rectangle payload.
+priv fn rect_intersection(count: u64) -> u64 needs { raylib.Collision } {
+    let rect = raylib.Rectangle { x: 0.0, y: 24.0, width: 32.0, height: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if rect.intersection(TARGET) is .Some(overlap) {
+            if overlap.width >= 8.0 { hits = hits.wrapping_add(1u64) }
+        }
+        rect.x = next_x(rect.x)
+    }
+    hits
+}
+
+/// Sweeps a point through a borrowed polygon, including the checked native length conversion.
+priv fn point_polygon(count: u64, vertices: [raylib.Vector2]) -> u64
+    needs { raylib.Collision } fails { std.Overflow } {
+    let point = raylib.Vector2 { x: 0.0, y: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if point.is_in_polygon(vertices)? { hits = hits.wrapping_add(1u64) }
+        point.x = next_x(point.x)
+    }
+    hits
+}
+
+priv const CENTER: raylib.Vector2 = raylib.Vector2 { x: 128.0, y: 56.0 }
+priv const LEFT: raylib.Vector2 = raylib.Vector2 { x: 64.0, y: 16.0 }
+priv const RIGHT: raylib.Vector2 = raylib.Vector2 { x: 192.0, y: 16.0 }
+priv const TIP: raylib.Vector2 = raylib.Vector2 { x: 128.0, y: 80.0 }
+
+/// Sweeps a point through a half-open rectangle.
+priv fn point_rect(count: u64) -> u64 needs { raylib.Collision } {
+    let point = raylib.Vector2 { x: 0.0, y: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if TARGET.contains(point) { hits = hits.wrapping_add(1u64) }
+        point.x = next_x(point.x)
+    }
+    hits
+}
+
+/// Sweeps a point along a chord with both endpoints on the circle.
+priv fn point_circle(count: u64) -> u64 needs { raylib.Collision } {
+    let circle = raylib.Circle { center: CENTER, radius: 40.0 }
+    let point = raylib.Vector2 { x: 0.0, y: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if circle.contains(point) { hits = hits.wrapping_add(1u64) }
+        point.x = next_x(point.x)
+    }
+    hits
+}
+
+/// Crosses both sloping edges of a triangle, excluding the edges themselves.
+priv fn point_triangle(count: u64) -> u64 needs { raylib.Collision } {
+    let triangle = raylib.Triangle { a: LEFT, b: RIGHT, c: TIP }
+    let point = raylib.Vector2 { x: 0.0, y: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if triangle.contains(point) { hits = hits.wrapping_add(1u64) }
+        point.x = next_x(point.x)
+    }
+    hits
+}
+
+/// Tests strict overlap on the same sweep as rect_intersection.
+priv fn rects(count: u64) -> u64 needs { raylib.Collision } {
+    let rect = raylib.Rectangle { x: 0.0, y: 24.0, width: 32.0, height: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if rect.intersects(TARGET) { hits = hits.wrapping_add(1u64) }
+        rect.x = next_x(rect.x)
+    }
+    hits
+}
+
+/// Sweeps a smaller circle past a larger one, including tangency at both ends.
+priv fn circles(count: u64) -> u64 needs { raylib.Collision } {
+    let moving = raylib.Circle { center: raylib.Vector2 { x: 0.0, y: 26.0 }, radius: 18.0 }
+    let fixed = raylib.Circle { center: CENTER, radius: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if moving.intersects(fixed) { hits = hits.wrapping_add(1u64) }
+        moving.center.x = next_x(moving.center.x)
+    }
+    hits
+}
+
+/// Pivots one segment and counts crossings on the bar at or beyond x = 128.
+priv fn segments(count: u64) -> u64 needs { raylib.Collision } {
+    let moving = raylib.Segment { start: raylib.Vector2 { x: 0.0, y: 16.0 }, end: TIP }
+    let bar = raylib.Segment {
+        start: raylib.Vector2 { x: 96.0, y: 48.0 }
+        end: raylib.Vector2 { x: 176.0, y: 48.0 }
+    }
+    let hits = 0u64
+    for _ in 0..count {
+        if moving.intersection(bar) is .Some(crossing) {
+            if crossing.x >= 128.0 { hits = hits.wrapping_add(1u64) }
+        }
+        moving.start.x = next_x(moving.start.x)
+    }
+    hits
+}
+
+/// Crosses a diagonal segment with a strict five-pixel margin.
+priv fn point_segment(count: u64) -> u64 needs { raylib.Collision } {
+    let line = raylib.Segment { start: LEFT, end: raylib.Vector2 { x: 192.0, y: 80.0 } }
+    let point = raylib.Vector2 { x: 0.0, y: 32.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if line.contains(point, 5) { hits = hits.wrapping_add(1u64) }
+        point.x = next_x(point.x)
+    }
+    hits
+}
+
+/// Sweeps a circle along the segment and past both endpoints.
+priv fn circle_segment(count: u64) -> u64 needs { raylib.Collision } {
+    let line = raylib.Segment { start: LEFT, end: RIGHT }
+    let moving = raylib.Circle { center: raylib.Vector2 { x: 0.0, y: 22.0 }, radius: 10.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if moving.intersects_segment(line) { hits = hits.wrapping_add(1u64) }
+        moving.center.x = next_x(moving.center.x)
+    }
+    hits
+}
+
+priv const FIXED_BOX: raylib.BoundingBox = raylib.BoundingBox {
+    min: raylib.Vector3 { x: 64.0, y: 16.0, z: -8.0 }
+    max: raylib.Vector3 { x: 192.0, y: 80.0, z: 6.0 }
+}
+
+/// Sweeps two spheres with a fixed twenty-unit separation in YZ.
+priv fn spheres(count: u64) -> u64 needs { raylib.Collision } {
+    let moving = raylib.Sphere { center: raylib.Vector3 { y: 28.0, z: 6.0 }, radius: 9.0 }
+    let other = raylib.Sphere { center: raylib.Vector3 { x: 128.0, y: 40.0, z: -10.0 }, radius: 16.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if moving.intersects(other) { hits = hits.wrapping_add(1u64) }
+        moving.center.x = next_x(moving.center.x)
+    }
+    hits
+}
+
+/// Translates both X bounds, counting the two grazing positions as hits.
+priv fn boxes(count: u64) -> u64 needs { raylib.Collision } {
+    let moving = raylib.BoundingBox {
+        min: raylib.Vector3 { y: 24.0, z: -3.0 }
+        max: raylib.Vector3 { x: 16.0, y: 44.0, z: 2.0 }
+    }
+    let hits = 0u64
+    for _ in 0..count {
+        if moving.intersects(FIXED_BOX) { hits = hits.wrapping_add(1u64) }
+        moving.min.x = next_x(moving.min.x)
+        moving.max.x = moving.min.x + 16.0
+    }
+    hits
+}
+
+/// Sweeps a sphere five units from the nearest box edge in YZ.
+priv fn box_sphere(count: u64) -> u64 needs { raylib.Collision } {
+    let moving = raylib.Sphere { center: raylib.Vector3 { y: 13.0, z: 10.0 }, radius: 13.0 }
+    let hits = 0u64
+    for _ in 0..count {
+        if FIXED_BOX.intersects_sphere(moving) { hits = hits.wrapping_add(1u64) }
+        moving.center.x = next_x(moving.center.x)
+    }
+    hits
+}
+
+/// Casts oblique unit rays to avoid raylib 6.2’s undefined normal casts on parallel misses.
+priv fn ray_box(count: u64) -> u64 needs { raylib.Collision } {
+    let ray = raylib.Ray { position: raylib.Vector3 { y: 24.0, z: 14.0 }, direction: raylib.Vector3 { x: 2.0 / 3.0, y: 1.0 / 3.0, z: -2.0 / 3.0 } }
+    let hits = 0u64
+    for _ in 0..count {
+        if ray.hit_box(FIXED_BOX) is .Some(hit) {
+            if hit.distance == 12.0 { hits = hits.wrapping_add(1u64) }
+        }
+        ray.position.x = next_x(ray.position.x)
+    }
+    hits
+}
+
+/// Casts vertical rays at a translated indexed plane. Both outside edges count as hits.
+priv fn ray_mesh(count: u64, mesh: raylib.Mesh, transform: raylib.Matrix) -> u64 needs { raylib.Collision } {
+    let ray = raylib.Ray { position: raylib.Vector3 { y: 18.0, z: 8.0 }, direction: raylib.Vector3 { y: -1.0 } }
+    let hits = 0u64
+    for _ in 0..count {
+        if ray.hit_mesh(mesh, transform) is .Some(hit) {
+            if hit.distance == 12.0 { hits = hits.wrapping_add(1u64) }
+        }
+        ray.position.x = next_x(ray.position.x)
+    }
+    hits
+}
+
+/// Runs the public collision bindings without opening a window.
+pub fn main() fails { std.sys.IoError, std.Overflow, raylib.Mesh.Error } {
+    provide { raylib.Collision, raylib.Meshes, raylib.CameraMath, std.sys.Host } {
+        let vertices = [
+            raylib.Vector2 { x: 64.0, y: 16.0 }
+            raylib.Vector2 { x: 64.0, y: 80.0 }
+            raylib.Vector2 { x: 192.0, y: 80.0 }
+            raylib.Vector2 { x: 192.0, y: 16.0 }
+        ]
+        report("circle_rect", measure { count => circle_rect(count) })?
+        report("rect_intersection", measure { count => rect_intersection(count) })?
+        report("point_polygon", measure { count => point_polygon(count, vertices)? }?)?
+        report("point_rect", measure { count => point_rect(count) })?
+        report("point_circle", measure { count => point_circle(count) })?
+        report("point_triangle", measure { count => point_triangle(count) })?
+        report("rects", measure { count => rects(count) })?
+        report("circles", measure { count => circles(count) })?
+        report("segments", measure { count => segments(count) })?
+        report("point_segment", measure { count => point_segment(count) })?
+        report("circle_segment", measure { count => circle_segment(count) })?
+        report("spheres", measure { count => spheres(count) })?
+        report("boxes", measure { count => boxes(count) })?
+        report("box_sphere", measure { count => box_sphere(count) })?
+        report("ray_box", measure { count => ray_box(count) })?
+        let plane = raylib.Mesh.plane(128.0, 64.0, 1, 1)?
+        defer raylib.Mesh.close(move plane)
+        let transform = raylib.Matrix.translation(raylib.Vector3 { x: 128.0, y: 6.0 })
+        report("ray_mesh", measure { count => ray_mesh(count, plane, transform) })?
+    }
+}

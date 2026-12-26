@@ -1,0 +1,58 @@
+namespace stress
+
+priv const OFFSET: u64 = 4294967301
+priv const ROUNDS: u64 = 1024
+priv const FIRST: raylib.Color = raylib.Color { r: 11, g: 99, b: 123, a: 22 }
+priv const LAST: raylib.Color = raylib.Color { r: 241, g: 17, b: 81, a: 201 }
+
+priv enum Failure { AcceptedFile(str), AcceptedShortRange, WrongPixels(str) }
+
+/// Rejects only the expected filesystem failure, not a decoder or allocation failure.
+priv fn reject_file(path: str) needs { std.sys.Fs, raylib.Images }
+    fails { std.sys.IoError, raylib.Image.Error, Failure } {
+    try {
+        let image = raylib.Image.load(path)?
+        raylib.Image.close(move image)
+    } catch { std.sys.IoError { kind: .Invalid, .. } => return, _ => ? }
+    fail Failure.AcceptedFile(path.clone())
+}
+
+/// Exercises descriptor cleanup after opening a file whose pixel range is one byte short.
+priv fn reject_short_range() needs { std.sys.Fs, raylib.Images }
+    fails { std.sys.IoError, raylib.Image.Error, Failure } {
+    try {
+        let image = raylib.Image.load_raw("sparse", 256, 256, .Rgba8, OFFSET + 1)?
+        raylib.Image.close(move image)
+    } catch { raylib.Image.Error.BufferTooSmall => return, _ => ? }
+    fail Failure.AcceptedShortRange
+}
+
+/// Checks opposite corners to detect offset truncation, channel swaps and inverted rows.
+priv fn check_pixels(image: raylib.Image, source: str) needs { raylib.Images }
+    fails { raylib.Image.Error, Failure } {
+    let size = image.size()
+    if size.width != 256 || size.height != 256 || image.pixel(0, 0)? != FIRST || image.pixel(255, 255)? != LAST {
+        fail Failure.WrongPixels(source.clone())
+    }
+}
+
+/// Alternates failing and successful reads under the runner's address-space and descriptor limits.
+/// The first raw image supplies the PNG fixture. All images close at the end of their iteration.
+pub fn main() fails { std.sys.IoError, raylib.Image.Error, Failure } {
+    provide { std.sys.Host, raylib.Images } {
+        for i in 0..ROUNDS {
+            reject_file("pipe")?
+            reject_file("/dev/zero")?
+            reject_file("oversized")?
+            reject_short_range()?
+            let raw = raylib.Image.load_raw("sparse", 256, 256, .Rgba8, OFFSET)?
+            defer raylib.Image.close(move raw)
+            check_pixels(raw, "raw")?
+            if i == 0 { raw.save_png("picture.data")? }
+            let png = raylib.Image.load("picture.data")?
+            defer raylib.Image.close(move png)
+            check_pixels(png, "PNG")?
+        }
+        std.sys.Stdio.write_out("Passed $ROUNDS asset loading and recovery cycles\n")?
+    }
+}

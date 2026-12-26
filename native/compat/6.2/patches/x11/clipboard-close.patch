@@ -1,0 +1,21 @@
+--- a/src/external/glfw/src/x11_window.c
++++ b/src/external/glfw/src/x11_window.c
+@@ -1890,6 +1890,9 @@
+                       _glfw.x11.helperWindowHandle,
+                       CurrentTime);
+ 
++    // raylib-bl: Bound the clipboard-manager handoff even when unrelated events are queued.
++    extern int rlb_transfer_wait(int fd, short events, uint64_t start);
++    const uint64_t start = _glfwPlatformGetTimerValue();
+     for (;;)
+     {
+         XEvent event;
+@@ -1919,7 +1922,7 @@
+             }
+         }
+ 
+-        waitForX11Event(NULL);
++        if (!rlb_transfer_wait(ConnectionNumber(_glfw.x11.display), POLLIN, start)) return;
+     }
+ }
+ 

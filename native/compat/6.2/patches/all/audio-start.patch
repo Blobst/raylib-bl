@@ -1,0 +1,20 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -514,4 +514,5 @@
+     {
+         TRACELOG(LOG_WARNING, "AUDIO: Failed to start playback device");
++        ma_mutex_uninit(&AUDIO.System.lock);
+         ma_device_uninit(&AUDIO.System.device);
+         ma_context_uninit(&AUDIO.System.context);
+@@ -2273,4 +2274,5 @@
+ 
+     rAudioProcessor *processor = (rAudioProcessor *)RL_CALLOC(1, sizeof(rAudioProcessor));
++    if (!processor) { ma_mutex_unlock(&AUDIO.System.lock); return; }
+     processor->process = process;
+ 
+@@ -2326,4 +2328,5 @@
+ 
+     rAudioProcessor *processor = (rAudioProcessor *)RL_CALLOC(1, sizeof(rAudioProcessor));
++    if (!processor) { ma_mutex_unlock(&AUDIO.System.lock); return; }
+     processor->process = process;
+ 

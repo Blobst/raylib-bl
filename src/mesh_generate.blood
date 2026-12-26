@@ -1,0 +1,74 @@
+namespace raylib
+
+/// Dispatches a CPU-only shape with finite, positive dimensions and bounded subdivision counts.
+priv fn mesh_shape(kind: i32, x: f32, y: f32, z: f32, u: i32, v: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    let raw = NativeMesh {}
+    check_mesh(Meshes.generate(kind, x, y, z, u, v, mut raw))?
+    Mesh { raw }
+}
+
+/// Builds a flat XZ polygon with at least three sides and positive radius. UVs are all zero.
+pub fn Mesh.polygon(sides: i32, radius: f32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(0, radius, 1.0, 1.0, sides, 3)?
+}
+
+/// Builds a centered indexed XZ grid. Supply positive dimensions and cell counts. The grid
+/// may have up to 65,536 shared vertices, including the outer row and column.
+pub fn Mesh.plane(width: f32, length: f32, columns: i32, rows: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(1, width, length, 1.0, columns, rows)?
+}
+
+/// Builds a centered cuboid with positive dimensions and four independently mapped vertices per face.
+pub fn Mesh.cube(size: Vector3) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(2, size.x, size.y, size.z, 3, 3)?
+}
+
+/// Builds a sphere with positive radius. Both subdivisions must be at least three and
+/// (rings + 1) times (slices + 1) may not exceed 65,535, as for `hemisphere`.
+pub fn Mesh.sphere(radius: f32, rings: i32, slices: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(3, radius, 1.0, 1.0, rings, slices)?
+}
+
+/// Builds the open upper half of a sphere. Uses the same limits as `sphere` and
+/// keeps all generated faces, including degenerate triangles at the poles.
+pub fn Mesh.hemisphere(radius: f32, rings: i32, slices: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(4, radius, 1.0, 1.0, rings, slices)?
+}
+
+/// Builds a closed Y-axis cylinder from y=0 to height. Dimensions must be positive, slices 3–5,956.
+pub fn Mesh.cylinder(radius: f32, height: f32, slices: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(5, radius, height, 1.0, slices, 3)?
+}
+
+/// Builds a closed cone with its base at y=0. Dimensions must be positive, slices 3–6,552.
+pub fn Mesh.cone(radius: f32, height: f32, slices: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(6, radius, height, 1.0, slices, 3)?
+}
+
+/// Builds a torus. Raylib clamps the positive tube ratio to 0.1–1 and scales by size/2.
+/// Both subdivision counts follow the limits of `sphere`.
+pub fn Mesh.torus(ratio: f32, size: f32, segments: i32, sides: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(7, ratio, size, 1.0, segments, sides)?
+}
+
+/// Builds a trefoil knot. Raylib clamps the positive tube radius to 0.5–3 before scaling by size.
+/// Both subdivision counts follow the limits of `sphere`.
+pub fn Mesh.knot(radius: f32, size: f32, segments: i32, sides: i32) -> Mesh needs { Meshes } fails { Mesh.Error } {
+    mesh_shape(8, radius, size, 1.0, segments, sides)?
+}
+
+/// Builds a terrain from the mean RGB at each pixel. The first corner is at x=z=0. Supply
+/// a positive size and a map of at least 2×2 pixels, up to 174,762 cells. Does not retain the image.
+pub fn Mesh.heightmap(image: Image, size: Vector3) -> Mesh needs { Meshes, Images } fails { Mesh.Error } {
+    let raw = NativeMesh {}
+    check_mesh(Meshes.map(image.raw, size, false, mut raw))?
+    Mesh { raw }
+}
+
+/// Builds walls at opaque white pixels and floor/ceiling pairs at opaque black pixels. Other
+/// colors contribute no faces. Empty results fail. At most 29,127 pixels; the image is only borrowed.
+pub fn Mesh.cubicmap(image: Image, cube_size: Vector3) -> Mesh needs { Meshes, Images } fails { Mesh.Error } {
+    let raw = NativeMesh {}
+    check_mesh(Meshes.map(image.raw, cube_size, true, mut raw))?
+    Mesh { raw }
+}

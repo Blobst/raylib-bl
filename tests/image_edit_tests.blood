@@ -1,0 +1,262 @@
+namespace raylib
+
+test "image crop replaces the owned pixels and size" {
+    provide { Images } {
+        let image = Image.from_pixels(3, 2, [RED, BLUE, GOLD, SKYBLUE, MAROON, BLACK])?
+        defer Image.close(move image)
+        image.crop(ClipRect { x: 1, y: 0, width: 2, height: 2 })?
+        assert image.size() == Size { width: 2, height: 2 }
+        assert image.pixel(0, 1)? == MAROON
+    }
+}
+
+test "image edit invalidates the rest of a non-square mip chain" {
+    provide { Images } {
+        let image = Image.solid(5, 2, WHITE)?
+        defer Image.close(move image)
+        image.generate_mipmaps()?
+        assert image.mipmaps() == 3
+        let small = image.level(1)?
+        defer Image.close(move small)
+        assert small.size() == Size { width: 2, height: 1 }
+        image.invert()?
+        assert image.mipmaps() == 1 && image.pixel(3, 0)? == BLACK
+        assert small.pixel(0, 0)? == WHITE
+    }
+}
+
+test "image nearest resize never passes the last row of a one-pixel source" {
+    provide { Images } {
+        let image = Image.solid(1, 1, MAGENTA)?
+        defer Image.close(move image)
+        image.resize(1, 1024, .Nearest)?
+        assert image.pixel(0, 1023)? == MAGENTA
+    }
+}
+
+test "image rejected crop does not discard mipmaps" {
+    provide { Images } {
+        let image = Image.solid(2, 1, RED)?
+        defer Image.close(move image)
+        image.generate_mipmaps()?
+        let result = try image.crop(ClipRect { x: 1, y: 0, width: 2147483647, height: 1 })
+        assert result is .Err(.OutOfBounds) && image.mipmaps() == 2
+    }
+}
+
+test "image alpha mask borrows the mask and writes its luminance" {
+    provide { Images } {
+        let image = Image.solid(2, 1, RED)?
+        defer Image.close(move image)
+        let mask = Image.from_bytes(2, 1, .Grayscale, [45u8, 186])?
+        defer Image.close(move mask)
+        image.alpha_mask(mask)?
+        assert image.pixel(1, 0)?.a == 186 && mask.pixel(1, 0)?.r == 186
+    }
+}
+
+test "image clear alpha scales byte colors into packed channels" {
+    provide { Images } {
+        let image = Image.from_bytes(1, 1, .Rgba4444, [0u8, 0])?
+        defer Image.close(move image)
+        let color = Color { r: 68, g: 17, b: 238, a: 187 }
+        image.alpha_clear(color, 0.0)?
+        assert image.pixel(0, 0)? == color
+    }
+}
+
+test "image alpha crop keeps the qualifying row only" {
+    provide { Images } {
+        let image = Image.from_pixels(2, 2, [BLANK, BLANK, BLANK, SKYBLUE])?
+        defer Image.close(move image)
+        image.alpha_crop(0.5)?
+        assert image.size() == Size { width: 1, height: 1 } && image.pixel(0, 0)? == SKYBLUE
+    }
+}
+
+test "image premultiplication clears hidden RGB" {
+    provide { Images } {
+        let image = Image.solid(1, 1, Color { r: 255, g: 130, b: 57, a: 0 })?
+        defer Image.close(move image)
+        image.alpha_premultiply()?
+        assert image.pixel(0, 0)? == BLANK
+    }
+}
+
+test "image oversized blur cannot read the neighboring row" {
+    provide { Images } {
+        let image = Image.solid(8, 2, WHITE)?
+        defer Image.close(move image)
+        let result = try image.blur(3)
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "image blur mixes colors across a sharp edge" {
+    provide { Images } {
+        let image = Image.checkerboard(6, 3, 3, 3, WHITE, BLACK)?
+        defer Image.close(move image)
+        image.blur(1)?
+        let value = image.pixel(3, 1)?.r
+        assert value > 0 && value < 255
+    }
+}
+
+test "image convolution replicates the right edge" {
+    provide { Images } {
+        let image = Image.from_pixels(2, 1, [BLANK, WHITE])?
+        defer Image.close(move image)
+        image.convolve([0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])?
+        assert image.pixel(0, 0)? == WHITE && image.pixel(1, 0)? == WHITE
+    }
+}
+
+test "image rejects a nonsquare kernel" {
+    provide { Images } {
+        let image = Image.solid(1, 1, BLUE)?
+        defer Image.close(move image)
+        let result = try image.convolve([1.0, 2.0])
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "image rejects a nonfinite kernel" {
+    provide { Images } {
+        let image = Image.solid(1, 1, BLUE)?
+        defer Image.close(move image)
+        let result = try image.convolve([std.f32.from_bits(0x7fc00000)])
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "image canvas negative offset removes the left column" {
+    provide { Images } {
+        let image = Image.from_pixels(2, 1, [RED, BLUE])?
+        defer Image.close(move image)
+        image.resize_canvas(3, 2, -1, 1, WHITE)?
+        assert image.pixel(0, 1)? == BLUE && image.pixel(1, 1)? == WHITE
+    }
+}
+
+test "image disjoint canvas cannot produce a negative row width" {
+    provide { Images } {
+        let image = Image.solid(2, 3, RED)?
+        defer Image.close(move image)
+        let result = try image.resize_canvas(3, 4, -2147483648, 2, WHITE)
+        assert result is .Err(.OutOfBounds)
+    }
+}
+
+test "image power of two canvas pads each axis separately" {
+    provide { Images } {
+        let image = Image.solid(3, 5, GREEN)?
+        defer Image.close(move image)
+        image.pad_to_power_of_two(BLUE)?
+        assert image.size() == Size { width: 4, height: 8 } && image.pixel(3, 7)? == BLUE
+    }
+}
+
+test "image padding preserves the mip chain if the canvas already fits" {
+    provide { Images } {
+        let image = Image.solid(8, 2, RED)?
+        defer Image.close(move image)
+        image.generate_mipmaps()?
+        image.pad_to_power_of_two(BLUE)?
+        assert image.mipmaps() == 4
+    }
+}
+
+test "image padding discards old mipmaps when a single axis grows" {
+    provide { Images } {
+        let image = Image.solid(4, 3, GREEN)?
+        defer Image.close(move image)
+        image.generate_mipmaps()?
+        image.pad_to_power_of_two(BLUE)?
+        assert image.size() == Size { width: 4, height: 4 } && image.mipmaps() == 1
+    }
+}
+
+test "image padding keeps the original at the top left without stretching" {
+    provide { Images } {
+        let image = Image.from_pixels(3, 1, [RED, WHITE, GREEN])?
+        defer Image.close(move image)
+        image.pad_to_power_of_two(BLUE)?
+        assert image.pixel(0, 0)? == RED && image.pixel(2, 0)? == GREEN && image.pixel(3, 0)? == BLUE
+    }
+}
+
+test "image clockwise quarter-turn preserves corners exactly" {
+    provide { Images } {
+        let image = Image.from_pixels(3, 2, [RED, BLUE, PINK, GRAY, BLACK, WHITE])?
+        defer Image.close(move image)
+        image.rotate_cw()?
+        assert image.size() == Size { width: 2, height: 3 }
+        assert image.pixel(0, 2)? == WHITE && image.pixel(1, 0)? == RED
+    }
+}
+
+test "image arbitrary rotation expands packed colors before interpolation" {
+    provide { Images } {
+        let image = Image.solid(8, 4, BLUE)?
+        defer Image.close(move image)
+        image.convert(.Rgb565)?
+        image.rotate(45)?
+        assert image.format() == .Rgba8 && image.size() == Size { width: 8, height: 8 }
+    }
+}
+
+test "image dither rejects a layout raylib cannot describe" {
+    provide { Images } {
+        let image = Image.solid(3, 1, RED)?
+        defer Image.close(move image)
+        let result = try image.dither(.Rgb8)
+        assert result is .Err(.UnsupportedFormat) && image.format() == .Rgba8
+    }
+}
+
+test "image dither preserves the high alpha bit in RGBA5551" {
+    provide { Images } {
+        let image = Image.solid(2, 1, WHITE)?
+        defer Image.close(move image)
+        image.dither(.Rgba5551)?
+        assert image.format() == .Rgba5551 && image.pixel(0, 0)?.a == 255
+    }
+}
+
+test "image replace compares alpha as well as RGB" {
+    provide { Images } {
+        let almost = Color { r: 255, g: 255, b: 255, a: 254 }
+        let image = Image.from_pixels(2, 1, [WHITE, almost])?
+        defer Image.close(move image)
+        image.replace_color(WHITE, RED)?
+        assert image.pixel(0, 0)? == RED && image.pixel(1, 0)? == almost
+    }
+}
+
+test "image grayscale drops opacity" {
+    provide { Images } {
+        let image = Image.solid(1, 1, Color { r: 255, g: 0, b: 0, a: 17 })?
+        defer Image.close(move image)
+        image.grayscale()?
+        assert image.format() == .Grayscale && image.pixel(0, 0)? == Color { r: 76, g: 76, b: 76 }
+    }
+}
+
+test "image filtered downsampling mixes the two source pixels" {
+    provide { Images } {
+        let image = Image.from_pixels(2, 1, [BLACK, WHITE])?
+        defer Image.close(move image)
+        image.resize(1, 1, .Filtered)?
+        let value = image.pixel(0, 0)?.r
+        assert value >= 127 && value <= 128
+    }
+}
+
+test "packed alpha clear uses the 128 cutoff for the single replacement bit" {
+    provide { Images } {
+        let image = Image.from_bytes(1, 1, .Rgba5551, [0u8, 0])?
+        defer Image.close(move image)
+        image.alpha_clear(Color { r: 255, g: 0, b: 0, a: 128 }, 0.0)?
+        assert image.pixel(0, 0)?.a == 255
+    }
+}

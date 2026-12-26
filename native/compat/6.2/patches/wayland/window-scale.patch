@@ -1,0 +1,29 @@
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -1041,7 +1041,7 @@
+ Vector2 GetWindowScaleDPI(void)
+ {
+     Vector2 scale = { 1.0f, 1.0f };
+-    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) && !FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE))
++    if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI) && (!FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE) || (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND)))
+         glfwGetWindowContentScale(platform.handle, &scale.x, &scale.y);
+     return scale;
+ }
+@@ -1970,14 +1970,14 @@
+         SetMouseScale(1.0f, 1.0f);
+ 
+         // On Wayland with GLFW_SCALE_FRAMEBUFFER, the framebuffer is still scaled in fullscreen, use logical window size as screen and apply screenScale
+-#if defined(_GLFW_WAYLAND) && !defined(_GLFW_X11)
+-        if (FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
++#if defined(_GLFW_WAYLAND)
++        if ((glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) && FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_HIGHDPI))
+         {
+             int winWidth = 0;
+             int winHeight = 0;
+             glfwGetWindowSize(platform.handle, &winWidth, &winHeight);
+ 
+-            if ((winWidth != width) || (winHeight != height))
++            if ((winWidth > 0) && (winHeight > 0) && ((winWidth != width) || (winHeight != height)))
+             {
+                 CORE.Window.screen.width = winWidth;
+                 CORE.Window.screen.height = winHeight;

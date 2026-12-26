@@ -1,0 +1,27 @@
+--- a/src/external/glfw/src/input.c
++++ b/src/external/glfw/src/input.c
+@@ -1298,9 +1298,10 @@
+                     else
+                     {
+-                        _glfw.mappingCount++;
+-                        _glfw.mappings =
+-                            _glfw_realloc(_glfw.mappings,
+-                                          sizeof(_GLFWmapping) * _glfw.mappingCount);
+-                        _glfw.mappings[_glfw.mappingCount - 1] = mapping;
++                        // Keep existing mappings alive when allocation fails.
++                        _GLFWmapping* next = _glfw_realloc(_glfw.mappings,
++                            sizeof(_GLFWmapping) * (_glfw.mappingCount + 1));
++                        if (!next) return GLFW_FALSE;
++                        _glfw.mappings = next;
++                        _glfw.mappings[_glfw.mappingCount++] = mapping;
+                     }
+                 }
+@@ -1466,5 +1467,8 @@
+         else if (e->type == _GLFW_JOYSTICK_BUTTON)
+             state->axes[i] = js->buttons[e->index] * 2.f - 1.f;
++        // A mapping without a trigger must report rest, not half pressure.
++        else if (i == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER || i == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER)
++            state->axes[i] = -1.f;
+     }
+ 
+     return GLFW_TRUE;

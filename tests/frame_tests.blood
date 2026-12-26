@@ -1,0 +1,47 @@
+namespace raylib
+
+test "finishing without a screenshot succeeds" {
+    check_screenshot(0, 0)?
+}
+
+test "a saved screenshot succeeds" {
+    check_screenshot(1, 0)?
+}
+
+test "a screenshot open failure retains errno" {
+    let result = try check_screenshot(2, 21)
+    assert result is .Err(.Open(std.os.Errno { code: 21 }))
+}
+
+test "a failed screenshot write retains errno" {
+    let result = try check_screenshot(3, 28)
+    assert result is .Err(.Write(std.os.Errno { code: 28 }))
+}
+
+test "a partial screenshot write retains errno" {
+    let result = try check_screenshot(4, 28)
+    assert result is .Err(.ShortWrite(std.os.Errno { code: 28 }))
+}
+
+test "a buffered screenshot failure is reported at close" {
+    let result = try check_screenshot(5, 5)
+    assert result is .Err(.Close(std.os.Errno { code: 5 }))
+}
+
+test "a screenshot that never reaches the writer fails export" {
+    let result = try check_screenshot(6, 0)
+    assert result is .Err(.Export)
+}
+
+test "drawing and measurement reject an embedded NUL at its byte offset" {
+    provide { std.mem.Arena } {
+        let offset = try {
+            let _text = frame_text("é\0bad")?
+            0u64
+        } catch {
+            std.Malformed { at } => at,
+            _ => ?,
+        }
+        assert offset == 2
+    }
+}

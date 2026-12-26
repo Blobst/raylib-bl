@@ -1,0 +1,126 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct NativeWave {
+    frames: u32 = 0
+    rate: u32 = 0
+    bits: u32 = 0
+    channels: u32 = 0
+    data: u64 = 0
+}
+
+@repr(C) @derive(Copy)
+priv struct EncodedWave { data: u64 = 0, size: u64 = 0 }
+
+pub linear struct Wave { priv raw: NativeWave }
+
+@derive(Copy, Eq)
+pub enum Wave.Format { Unsigned8, Signed16, Float32 }
+
+/// Decodes trusted WAV, Ogg Vorbis, MP3 or FLAC bytes to independent, interleaved PCM.
+/// Accepts mono or stereo, 8–192 kHz, at most 256 MiB encoded and 33,554,432 samples.
+/// WAV, Vorbis and FLAC decode to signed 16-bit; MP3 decodes to float. Close with `Wave.close`.
+pub fn Wave.decode(bytes: [u8]) -> Wave needs { Waves } fails { AudioError } {
+    let raw = NativeWave {}
+    check_audio(Waves.decode(mut raw, bytes))?
+    Wave { raw }
+}
+
+/// Reads a trusted regular file of at most 256 MiB, then applies `Wave.decode`.
+/// Oversized files fail with `std.sys.IoError` before decoding.
+pub fn Wave.load(path: str) -> Wave needs { Waves, std.sys.Fs } fails { AudioError, std.sys.IoError } {
+    Wave.decode(read_asset(path)?)?
+}
+
+/// Copies one or two channels of interleaved float samples at 8–192 kHz.
+/// Rejects empty data, partial frames, samples outside -1 to 1 and non-finite values.
+pub fn Wave.from_samples(rate: u32, channels: u32, samples: [f32]) -> Wave needs { Waves } fails { AudioError } {
+    let raw = NativeWave {}
+    check_audio(Waves.make(mut raw, rate, channels, samples))?
+    Wave { raw }
+}
+
+/// Releases CPU sample storage. Uploaded sounds and earlier copies remain valid.
+pub fn Wave.close(move wave: Wave) needs { Waves } {
+    let Wave { raw } = move wave
+    Waves.close(raw)
+}
+
+/// Returns the number of sample frames, not the number of individual channel values.
+pub fn Wave.frame_count(wave: Wave) -> u32 { wave.raw.frames }
+
+/// Returns the number of frames per second.
+pub fn Wave.sample_rate(wave: Wave) -> u32 { wave.raw.rate }
+
+/// Returns one for mono or two for stereo.
+pub fn Wave.channels(wave: Wave) -> u32 { wave.raw.channels }
+
+/// Returns the in-memory sample representation, which can differ from the source file.
+pub fn Wave.format(wave: Wave) -> Wave.Format {
+    match wave.raw.bits { 8 => .Unsigned8, 16 => .Signed16, _ => .Float32 }
+}
+
+/// Returns the duration in seconds at the original playback speed.
+pub fn Wave.duration(wave: Wave) -> f32 { wave.raw.frames.to_f32() / wave.raw.rate.to_f32() }
+
+/// Copies all samples into a separately owned wave. The original survives allocation failure.
+pub fn Wave.duplicate(wave: Wave) -> Wave needs { Waves } fails { AudioError } {
+    let raw = NativeWave {}
+    check_audio(Waves.duplicate(wave.raw, mut raw))?
+    Wave { raw }
+}
+
+/// Keeps frames from `start` up to but excluding `end`. Rejects empty or out-of-bounds ranges.
+/// Allocation failure leaves the original wave unchanged.
+pub fn Wave.crop(mut wave: Wave, start: i32, end: i32) needs { Waves } fails { AudioError } {
+    check_audio(Waves.crop(mut wave.raw, start, end))?
+}
+
+/// Converts to a new rate, sample representation and channel count within `Wave.decode` limits.
+/// Failed conversions preserve the previous samples. Integer conversion can lose precision.
+pub fn Wave.convert(mut wave: Wave, rate: u32, format: Wave.Format, channels: u32)
+    needs { Waves } fails { AudioError } {
+    let bits: u32 = match format { .Unsigned8 => 8, .Signed16 => 16, .Float32 => 32 }
+    check_audio(Waves.convert(mut wave.raw, rate, bits, channels))?
+}
+
+/// Returns a copy of the normalized samples in frame order, left then right for stereo.
+/// Fails if the native conversion buffer cannot be allocated.
+pub fn Wave.samples(wave: Wave) -> Vec<f32> needs { Waves } fails { AudioError } {
+    let values = Vec.filled(wave.raw.frames.to_u64() * wave.raw.channels.to_u64(), 0.0f32)
+    check_audio(Waves.samples(wave.raw, mut values))?
+    values
+}
+
+/// Transfers the native export to a Blood-owned byte vector, freeing the temporary buffer.
+priv fn encode_wave(wave: Wave, name: std.ffi.CStr) -> Vec<u8> needs { Waves } fails { AudioError } {
+    let encoded = EncodedWave {}
+    check_audio(Waves.encode(wave.raw, name, mut encoded))?
+    let bytes = Vec.filled(encoded.size, 0u8)
+    Waves.take(encoded, mut bytes)
+    bytes
+}
+
+/// Encodes the current PCM representation as a WAV file without accessing the filesystem.
+pub fn Wave.encode_wav(wave: Wave) -> Vec<u8> needs { Waves } fails { AudioError } {
+    encode_wave(wave, c"")?
+}
+
+/// Encodes before replacing the output file through Blood's filesystem, regardless of extension.
+/// Replacement is not atomic; a write error can leave a partial file.
+pub fn Wave.save_wav(wave: Wave, path: str) needs { Waves, std.sys.Fs } fails { AudioError, std.sys.IoError } {
+    std.sys.Fs.write(path, wave.encode_wav()?)?
+}
+
+/// Exports up to 16 MiB of PCM as a C array. Float values are rounded to four decimals.
+/// The uppercase prefix comes from `name`, not `path`. Use 1–63 ASCII letters, digits or
+/// underscores, starting with a letter. Invalid names fail before opening the destination.
+/// File replacement is not atomic.
+pub fn Wave.export_code(wave: Wave, path: str, name: str)
+    needs { Waves, std.sys.Fs } fails { AudioError, std.sys.IoError, std.Malformed } {
+    if name.len() == 0 || name.len() > 63 { fail .InvalidArgument }
+    provide { std.mem.Arena } {
+        let bytes = encode_wave(wave, std.ffi.CStr.from_str(name)?)?
+        std.sys.Fs.write(path, bytes)?
+    }
+}

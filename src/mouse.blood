@@ -1,0 +1,128 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum MouseButton { Left, Right, Middle, Side, Extra, Forward, Back }
+
+/// Maps the seven buttons accepted by raylib's mouse and touch state queries.
+priv fn mouse_button_code(button: MouseButton) -> i32 {
+    match button {
+        .Left => 0,
+        .Right => 1,
+        .Middle => 2,
+        .Side => 3,
+        .Extra => 4,
+        .Forward => 5,
+        .Back => 6,
+    }
+}
+
+/// Returns whether the mouse button or matching touch changed from up to down.
+pub fn Window.is_mouse_button_pressed(window: Window, button: MouseButton) -> bool needs { Input } {
+    Input.is_mouse_button_pressed(mouse_button_code(button))
+}
+
+/// Returns whether the mouse button or matching touch was down at the last poll.
+pub fn Window.is_mouse_button_down(window: Window, button: MouseButton) -> bool needs { Input } {
+    Input.is_mouse_button_down(mouse_button_code(button))
+}
+
+/// Returns whether the mouse button or matching touch changed from down to up.
+pub fn Window.is_mouse_button_released(window: Window, button: MouseButton) -> bool needs { Input } {
+    Input.is_mouse_button_released(mouse_button_code(button))
+}
+
+/// Returns whether either the mouse button or matching touch was up. GLFW mirrors both states.
+pub fn Window.is_mouse_button_up(window: Window, button: MouseButton) -> bool needs { Input } {
+    Input.is_mouse_button_up(mouse_button_code(button))
+}
+
+/// Returns the cached cursor position in screen coordinates, including offset and scaling.
+pub fn Window.mouse_position(window: Window) -> Vector2 needs { Input } {
+    let position = Vector2 { x: 0.0, y: 0.0 }
+    Input.mouse_position(mut position)
+    position
+}
+
+/// Returns scaled cursor movement since the previous poll, independent of the offset.
+pub fn Window.mouse_delta(window: Window) -> Vector2 needs { Input } {
+    let delta = Vector2 { x: 0.0, y: 0.0 }
+    Input.mouse_delta(mut delta)
+    delta
+}
+
+/// Returns both axes of the last scroll event in the latest poll, or zero on both axes.
+pub fn Window.mouse_wheel(window: Window) -> Vector2 needs { Input } {
+    let wheel = Vector2 { x: 0.0, y: 0.0 }
+    Input.mouse_wheel(mut wheel)
+    wheel
+}
+
+/// Returns whether raylib's cached cursor flag places the pointer inside the window.
+pub fn Window.is_cursor_on_screen(window: Window) -> bool needs { Input } {
+    Input.is_cursor_on_screen()
+}
+
+@derive(Copy, Eq)
+pub struct Window.InvalidMouseScale {}
+
+@derive(Copy, Eq)
+pub enum Window.MousePositionError { Unsupported, OutOfRange, NotFocused, Glfw(GlfwError) }
+
+/// Returns the transformed X coordinate truncated toward zero.
+/// A non-finite value or a result outside the signed i32 range fails with `std.Overflow`.
+pub fn Window.mouse_x(window: Window) -> i32 needs { Input } fails { std.Overflow } {
+    let x = 0i32
+    if !Input.mouse_x(mut x) { fail std.Overflow {} }
+    x
+}
+
+/// Returns the transformed Y coordinate truncated toward zero.
+/// A non-finite value or a result outside the signed i32 range fails with `std.Overflow`.
+pub fn Window.mouse_y(window: Window) -> i32 needs { Input } fails { std.Overflow } {
+    let y = 0i32
+    if !Input.mouse_y(mut y) { fail std.Overflow {} }
+    y
+}
+
+/// Returns the signed scroll axis with the larger magnitude. Ties use the vertical axis.
+/// This does not consume the last event. Use `mouse_wheel()` to read both axes.
+pub fn Window.mouse_wheel_move(window: Window) -> f32 needs { Input } {
+    Input.mouse_wheel_move()
+}
+
+/// Rejects pointer requests GLFW would ignore or the display protocol cannot represent.
+priv fn check_mouse_position(status: i32) fails { Window.MousePositionError } {
+    match status {
+        -1 => fail .Unsupported,
+        -2 => fail .OutOfRange,
+        -3 => fail .NotFocused,
+        code => { if glfw_error(code) is .Some(error) { fail .Glfw(error) } },
+    }
+}
+
+/// Requests a pointer move in unscaled window coordinates before mouse offset and scale.
+/// A focused window is required. Physical moves are unsupported on Wayland and limited
+/// to signed 16-bit coordinates on X11. A disabled cursor uses virtual coordinates on
+/// both platforms. Rejected requests leave the cached position unchanged.
+pub fn Window.set_mouse_position(mut window: Window, x: i32, y: i32)
+    needs { WindowHost, Input, Diagnostics } fails { Window.MousePositionError } {
+    check_mouse_position(Input.set_mouse_position(x, y))?
+}
+
+/// Adds an offset to the raw mouse position before scaling it. Does not change mouse delta.
+pub fn Window.set_mouse_offset(mut window: Window, x: i32, y: i32) needs { Input } {
+    Input.set_mouse_offset(x, y)
+}
+
+/// Rejects non-finite scale factors before either axis changes.
+priv fn check_mouse_scale(x: f32, y: f32) fails { Window.InvalidMouseScale } {
+    if !x.is_finite() || !y.is_finite() { fail Window.InvalidMouseScale {} }
+}
+
+/// Scales both mouse position and delta. Each position is `(raw + offset) * scale`.
+/// Zero and negative scales are valid. Non-finite factors fail without changing the scale.
+pub fn Window.set_mouse_scale(mut window: Window, x: f32, y: f32)
+    needs { Input } fails { Window.InvalidMouseScale } {
+    check_mouse_scale(x, y)?
+    Input.set_mouse_scale(x, y)
+}

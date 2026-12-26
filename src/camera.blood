@@ -1,0 +1,81 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+pub struct Camera2D {
+    pub offset: Vector2 = Vector2 { x: 0.0, y: 0.0 }
+    pub target: Vector2 = Vector2 { x: 0.0, y: 0.0 }
+    pub rotation: f32 = 0.0
+    pub zoom: f32 = 1.0
+}
+
+@derive(Copy, Eq)
+pub enum Camera2D.Error { InvalidZoom, NonFinite }
+
+/// Rejects non-finite positions before drawing or returning a projected point.
+priv fn check_position(point: Vector2) fails { Camera2D.Error } {
+    if !point.x.is_finite() || !point.y.is_finite() { fail .NonFinite }
+}
+
+/// Rejects zooms whose squared magnitude is zero, subnormal or infinite in raylib's f32 inverse.
+priv fn check_camera(camera: Camera2D) fails { Camera2D.Error } {
+    let square = camera.zoom * camera.zoom
+    if !square.is_finite() || square < std.f32.MIN_POSITIVE { fail .InvalidZoom }
+    if !camera.rotation.is_finite() { fail .NonFinite }
+    check_position(camera.offset)?
+    check_position(camera.target)?
+}
+
+/// Maps a world point to screen coordinates without a window. The target maps to the offset.
+/// Positive rotation is clockwise in degrees. Negative zoom reverses both axes.
+/// An unusable zoom fails with `InvalidZoom`; other non-finite inputs or results fail with `NonFinite`.
+pub fn Camera2D.world_to_screen(camera: Camera2D, world: Vector2) -> Vector2
+    needs { CameraMath } fails { Camera2D.Error } {
+    check_camera(camera)?
+    check_position(world)?
+    let screen = Vector2 { x: 0.0, y: 0.0 }
+    CameraMath.world_to_screen(camera, world, mut screen)
+    check_position(screen)?
+    screen
+}
+
+/// Converts a screen point such as `window.mouse_position()` to world coordinates.
+/// Uses raylib's inverse matrix and the same validation as `world_to_screen`.
+pub fn Camera2D.screen_to_world(camera: Camera2D, screen: Vector2) -> Vector2
+    needs { CameraMath } fails { Camera2D.Error } {
+    check_camera(camera)?
+    check_position(screen)?
+    let world = Vector2 { x: 0.0, y: 0.0 }
+    CameraMath.screen_to_world(camera, screen, mut world)
+    check_position(world)?
+    world
+}
+
+/// Draws in world coordinates for the duration of the callback.
+/// A nested camera replaces its parent. The previous view is restored even on failure.
+/// Invalid cameras fail before the callback runs. The screen-space clip is unchanged.
+pub fn Frame.with_camera(frame: Frame, camera: Camera2D, draw: |Frame| -> () fails E)
+    needs { Graphics } fails { Camera2D.Error, E } {
+    check_camera(camera)?
+    let previous = NativeView {}
+    Graphics.begin_camera(camera, mut previous)
+    defer Graphics.end_camera(previous)
+    draw(frame)?
+}
+
+@repr(C) @derive(Copy)
+pub struct Matrix { pub rows: [[f32; 4]; 4] }
+
+/// Returns the world-to-screen matrix as four rows, indexed by `rows[row][column]`.
+/// The first two rows' last column holds translation. No live window is required.
+/// Uses the same camera checks as `world_to_screen` and rejects non-finite results.
+pub fn Camera2D.matrix(camera: Camera2D) -> Matrix needs { CameraMath } fails { Camera2D.Error } {
+    check_camera(camera)?
+    let result = Matrix { rows: [[0.0f32; 4]; 4] }
+    CameraMath.matrix(camera, mut result)
+    for row in result.rows {
+        for cell in row {
+            if !cell.is_finite() { fail .NonFinite }
+        }
+    }
+    result
+}

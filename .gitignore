@@ -1,0 +1,27 @@
+# Blood stores and local native builds (including raylib sources and benchmarks)
+.blood/
+/.native/
+
+# Local tooling and example output
+/mise.local.toml
+/postcard.ppm
+/lighthouse.png
+/replay.rae
+
+# Compiled objects, libraries and executables
+*.o
+*.obj
+!/examples/assets/windmill/*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+a.out
+
+# Numbered raylib screenshots produced by F12
+screenshot[0-9][0-9][0-9]*.png

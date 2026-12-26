@@ -1,0 +1,36 @@
+namespace raylib
+
+@derive(Copy)
+pub struct SpriteSheet { priv width: i32, priv height: i32, priv columns: i32, priv count: i32 }
+
+/// Divides a texture or CPU image into equal cells in row-major order. No pixels are borrowed.
+/// Rejects empty or uneven grids and counts above the signed frame-index limit.
+pub fn SpriteSheet.grid(size: Size, columns: i32, rows: i32) -> SpriteSheet fails { Texture.Error } {
+    if columns < 1 || rows < 1 || size.width < 1 || size.height < 1 ||
+       size.width % columns != 0 || size.height % rows != 0 { fail .InvalidSize }
+    if columns > 2147483647 / rows { fail .TooLarge }
+    SpriteSheet { width: size.width / columns, height: size.height / rows, columns, count: columns * rows }
+}
+
+/// Counts all cells, including the last row.
+pub fn SpriteSheet.frame_count(sheet: SpriteSheet) -> i32 { sheet.count }
+
+/// Computes a source rectangle for an index already inside the grid.
+priv fn sheet_cell(sheet: SpriteSheet, index: i32) -> Rectangle {
+    let x = (index % sheet.columns) * sheet.width
+    let y = (index / sheet.columns) * sheet.height
+    Rectangle { x: x.to_f32(), y: y.to_f32(), width: sheet.width.to_f32(), height: sheet.height.to_f32() }
+}
+
+/// Selects a zero-based cell for `draw_texture_region` or `draw_sprite`.
+/// A negative index or one past the last cell fails with `OutOfBounds`.
+pub fn SpriteSheet.frame(sheet: SpriteSheet, index: i32) -> Rectangle fails { Texture.Error } {
+    if index < 0 || index >= sheet.count { fail .OutOfBounds }
+    sheet_cell(sheet, index)
+}
+
+/// Loops a sprite animation, advancing one cell per tick. Use elapsed milliseconds
+/// divided by the frame duration as the tick to animate independently of rendering speed.
+pub fn SpriteSheet.looping_frame(sheet: SpriteSheet, tick: u64) -> Rectangle {
+    sheet_cell(sheet, (tick % sheet.count.to_u64()).to_i32())
+}

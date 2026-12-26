@@ -1,0 +1,191 @@
+namespace raylib
+
+test "decoded WAV preserves a stereo frame boundary" {
+    provide { Waves } {
+        let wave = Wave.from_samples(16000, 2, [0.0, 0.0, 0.0, 0.0])?
+        defer Wave.close(move wave)
+        let copy = Wave.decode(wave.encode_wav()?)?
+        defer Wave.close(move copy)
+        assert copy.channels() == 2 && copy.frame_count() == 2
+        assert copy.format() == .Signed16 && copy.sample_rate() == 16000
+    }
+}
+
+/// Releases an unexpected success while exercising failure paths with a linear return value.
+priv fn check_wave_input(rate: u32, channels: u32, data: [f32]) needs { Waves } fails { AudioError } {
+    let wave = Wave.from_samples(rate, channels, data)?
+    Wave.close(move wave)
+}
+
+/// Releases any successfully decoded test fixture.
+priv fn check_encoded_wave(bytes: [u8]) needs { Waves } fails { AudioError } {
+    let wave = Wave.decode(bytes)?
+    Wave.close(move wave)
+}
+
+test "empty waveform is not a playable frame" {
+    provide { Waves } {
+        let result = try check_wave_input(48000, 1, [])
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "interleaved stereo must end on a complete frame" {
+    provide { Waves } {
+        let result = try check_wave_input(48000, 2, [0.0, 0.0, 0.0])
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "non-finite PCM never reaches a converter" {
+    provide { Waves } {
+        let result = try check_wave_input(8000, 1, [std.f32.NAN])
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "normalized sample limits are inclusive" {
+    provide { Waves } {
+        check_wave_input(192000, 2, [-1.0, 1.0])?
+        let result = try check_wave_input(192000, 1, [1.01])
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "unknown waveform signatures do not fall through to MP3" {
+    provide { Waves } {
+        let result = try check_encoded_wave([0u8; 32])
+        assert result is .Err(.UnsupportedFormat)
+    }
+}
+
+test "truncated RIFF header fails decoding" {
+    provide { Waves } {
+        let result = try check_encoded_wave([82u8, 73, 70, 70, 4, 0, 0, 0, 87, 65, 86, 69])
+        assert result is .Err(.Decode)
+    }
+}
+
+test "crop indexes frames not samples and excludes the end frame" {
+    provide { Waves } {
+        let wave = Wave.from_samples(8000, 2, [0.0, 0.0, 0.25, -0.5, 0.0, 0.0])?
+        defer Wave.close(move wave)
+        wave.crop(1, 2)?
+        let values = wave.samples()?
+        assert values.len() == 2 && values[0] == 0.25 && values[1] == -0.5
+    }
+}
+
+test "cropping a duplicate does not shorten its source" {
+    provide { Waves } {
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 6])?
+        defer Wave.close(move wave)
+        let copy = wave.duplicate()?
+        defer Wave.close(move copy)
+        copy.crop(4, 6)?
+        assert copy.frame_count() == 2 && wave.frame_count() == 6
+    }
+}
+
+test "invalid crop preserves the original wave" {
+    provide { Waves } {
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 2])?
+        defer Wave.close(move wave)
+        let result = try wave.crop(1, 3)
+        assert result is .Err(.InvalidArgument)
+        assert wave.frame_count() == 2
+    }
+}
+
+test "unsigned eight-bit silence is centered at 128" {
+    provide { Waves } {
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 8])?
+        defer Wave.close(move wave)
+        wave.convert(8000, .Unsigned8, 1)?
+        assert wave.format() == .Unsigned8
+        let bytes = wave.encode_wav()?
+        assert bytes[bytes.len() - 1] == 128
+    }
+}
+
+test "mono-to-stereo conversion preserves duration at the new sample rate" {
+    provide { Waves } {
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 80])?
+        defer Wave.close(move wave)
+        wave.convert(16000, .Signed16, 2)?
+        assert wave.duration() == 0.01 && wave.samples()?.len() == 320
+    }
+}
+
+test "unsupported rate leaves the original samples and layout intact" {
+    provide { Waves } {
+        let wave = Wave.from_samples(16000, 1, [0.0f32; 8])?
+        defer Wave.close(move wave)
+        let result = try wave.convert(0, .Unsigned8, 2)
+        assert result is .Err(.InvalidArgument)
+        assert wave.format() == .Float32 && wave.sample_rate() == 16000
+    }
+}
+
+test "wave files use Blood filesystem and content detection" {
+    provide { Waves, std.sys.MemFs } {
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 8])?
+        defer Wave.close(move wave)
+        wave.save_wav("pcm.dat")?
+        let saved = Wave.load("pcm.dat")?
+        defer Wave.close(move saved)
+        assert saved.frame_count() == 8
+    }
+}
+
+test "wave C export uses the requested identifier" {
+    provide { Waves, std.sys.MemFs } {
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 4])?
+        defer Wave.close(move wave)
+        wave.export_code("data.h", "pcm_1")?
+        assert std.sys.Fs.read_text("data.h")?.contains("PCM_1_DATA[4]")
+    }
+}
+
+test "wave C header writes float constants with decimal points" {
+    provide { Waves, std.sys.MemFs } {
+        let wave = Wave.from_samples(8000, 1, [0.125f32, -0.5])?
+        defer Wave.close(move wave)
+        wave.export_code("samples.h", "pcm")?
+        assert std.sys.Fs.read_text("samples.h")?.contains("0.1250f, -0.5000f")
+    }
+}
+
+test "wave C export rejects a reserved prefix before replacing a file" {
+    provide { Waves, std.sys.MemFs } {
+        let wave = Wave.from_samples(8000, 1, [0.0f32])?
+        defer Wave.close(move wave)
+        std.sys.write_text("kept.h", "original")?
+        let rejected = try { wave.export_code("kept.h", "_samples")?; false } catch {
+            AudioError.InvalidArgument => true, _ => ?,
+        }
+        assert rejected && std.sys.Fs.read_text("kept.h")? == "original"
+    }
+}
+
+test "eight bit silence converts back to exact float zero" {
+    provide { Waves } {
+        let wave = Wave.from_samples(16000, 1, [0.0f32; 4])?
+        defer Wave.close(move wave)
+        wave.convert(16000, .Unsigned8, 1)?
+        wave.convert(16000, .Float32, 1)?
+        let pcm = wave.samples()?
+        assert pcm[0] == 0.0
+    }
+}
+
+test "odd length unsigned WAV keeps its last frame separate from padding" {
+    provide { Waves } {
+        let wave = Wave.from_samples(8000, 1, [0.0, 0.5, -0.5])?
+        defer Wave.close(move wave)
+        wave.convert(8000, .Unsigned8, 1)?
+        let copy = Wave.decode(wave.encode_wav()?)?
+        defer Wave.close(move copy)
+        assert copy.frame_count() == 3 && copy.samples()?[2] < -0.49
+    }
+}

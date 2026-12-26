@@ -1,0 +1,12 @@
+--- a/src/rshapes.c
++++ b/src/rshapes.c
+@@ -1483,7 +1483,8 @@
+     float centralAngle = rotation*DEG2RAD;
+     float angleStep = 360.0f/(float)sides*DEG2RAD;
+
+-#if SUPPORT_QUADS_DRAW_MODE
++    // raylib-bl: RLSW culls the whole folded quad. Use raylib's triangle path instead.
++#if SUPPORT_QUADS_DRAW_MODE && !defined(GRAPHICS_API_OPENGL_SOFTWARE)
+     rlSetTexture(GetShapesTexture().id);
+     Rectangle shapeRect = GetShapesTextureRectangle();
+

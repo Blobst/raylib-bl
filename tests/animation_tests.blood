@@ -1,0 +1,417 @@
+namespace raylib
+
+priv const RIG: str = r#"{
+    "asset":{"version":"2.0"},
+    "buffers":[
+        {"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAA"},
+        {"byteLength":12,"uri":"data:application/octet-stream;base64,AQAAAAAAAAAAAQAA"},
+        {"byteLength":12,"uri":"data:application/octet-stream;base64,/wAAAP8AAABVqgAA"},
+        {"byteLength":128,"uri":"data:application/octet-stream;base64,AACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAACAvwAAAAAAAAAAAACAPwAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAgD8="},
+        {"byteLength":8,"uri":"data:application/octet-stream;base64,AAAAAAAAAEA="},
+        {"byteLength":24,"uri":"data:application/octet-stream;base64,AACAPwAAAAAAAAAAAACgQAAAAAAAAAAA"},
+        {"byteLength":32,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAA="},
+        {"byteLength":24,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAgEAAAAAA"},
+        {"byteLength":24,"uri":"data:application/octet-stream;base64,AACAPwAAgD8AAIA/AACAvwAAgD8AAIA/"},
+        {"byteLength":72,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
+    ],
+    "bufferViews":[
+        {"buffer":0,"byteLength":36},
+        {"buffer":1,"byteLength":12},
+        {"buffer":2,"byteLength":12},
+        {"buffer":3,"byteLength":128},
+        {"buffer":4,"byteLength":8},
+        {"buffer":5,"byteLength":24},
+        {"buffer":6,"byteLength":32},
+        {"buffer":7,"byteLength":24},
+        {"buffer":8,"byteLength":24},
+        {"buffer":9,"byteLength":72}
+    ],
+    "accessors":[
+        {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+        {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},
+        {"bufferView":2,"componentType":5121,"count":3,"type":"VEC4","normalized":true},
+        {"bufferView":3,"componentType":5126,"count":2,"type":"MAT4"},
+        {"bufferView":4,"componentType":5126,"count":2,"type":"SCALAR"},
+        {"bufferView":5,"componentType":5126,"count":2,"type":"VEC3"},
+        {"bufferView":6,"componentType":5126,"count":2,"type":"VEC4"},
+        {"bufferView":7,"componentType":5126,"count":2,"type":"VEC3"},
+        {"bufferView":8,"componentType":5126,"count":2,"type":"VEC3"},
+        {"bufferView":9,"componentType":5126,"count":6,"type":"VEC3"}
+    ],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],
+    "nodes":[{"mesh":0,"skin":0,"translation":[90,0,0]}, {"name":"Root","children":[2]},
+             {"name":"Tip","translation":[1,0,0]}],
+    "skins":[{"joints":[2,1],"inverseBindMatrices":3}],
+    "animations":[
+        {"name":"Extend","samplers":[{"input":4,"output":5}],
+         "channels":[{"sampler":0,"target":{"node":2,"path":"translation"}}]},
+        {"name":"Spin","samplers":[{"input":4,"output":6}],
+         "channels":[{"sampler":0,"target":{"node":2,"path":"rotation"}}]},
+        {"name":"Hop","samplers":[{"input":4,"output":7,"interpolation":"STEP"}],
+         "channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]},
+        {"name":"Mirror","samplers":[{"input":4,"output":8}],
+         "channels":[{"sampler":0,"target":{"node":1,"path":"scale"}}]},
+        {"samplers":[{"input":4,"output":9,"interpolation":"CUBICSPLINE"}],
+         "channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]}
+    ]
+}"#
+
+/// A child-first, two-joint skin. The three vertices use root, tip and one-third tip.
+priv fn test_rig() -> Model needs { Meshes } fails { Model.Error, Mesh.Error } {
+    Model.decode_gltf(std.bytes.of_str(RIG))?
+}
+
+/// Requests a clip at a specific time, without playback state.
+priv fn sample_at(index: u64, seconds: f32) -> ModelPose {
+    .Clip(AnimationSample { clip: index, seconds })
+}
+
+test "animation clip metadata uses the last source key time" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let clip = model.animations().clip(0)?.get()?
+        assert clip.name == "Extend" && clip.seconds == 2.0
+    }
+}
+
+test "animation unnamed clips are distinct from missing slots" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        assert model.animations().clip(4)?.get()?.name.is_empty()
+        assert model.animations().clip(5)? is .None
+    }
+}
+
+test "animation joints retain source order even when children precede parents" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let child = model.bone(0)?.get()?
+        assert child.name == "Tip" && child.parent == .Some(1)
+        assert child.inverse_bind.rows[0][3] == -1.0 && child.transform.rows[0][3] == 1.0
+        assert model.bone(1)?.get()?.parent is .None && model.bone(2)? is .None
+    }
+}
+
+test "animation skin ignores the mesh node transform and applies inverse bind once" {
+    provide { Meshes, CameraMath } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        assert model.bounds(Matrix.identity())?.max.x == 2.0
+    }
+}
+
+test "animation poses always sample rest geometry, not the previous frame" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(0, 1.75))?
+        model.set_pose(sample_at(0, 0.25))?
+        assert model.geometry[0].vertex(1).get()?.position.x == 2.5
+        model.set_pose(.Rest)?
+        assert model.geometry[0].vertex(1).get()?.position.x == 2.0
+    }
+}
+
+test "animation blends normalized byte weights across joints" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(0, 1.5))?
+        assert (model.geometry[0].vertex(2).get()?.position.x - 1.0).abs() < 0.00001
+    }
+}
+
+test "animation rotates positions about the joint and transforms normals without translation" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(1, 1.0))?
+        let v = model.geometry[0].vertex(1).get()?
+        assert (v.position.x - 1.0).abs() < 0.00001 && (v.position.y - 1.0).abs() < 0.00001
+        assert (v.normal.x + 1.0).abs() < 0.00001 && v.normal.y.abs() < 0.00001
+    }
+}
+
+test "animation step uses the new value exactly on the key" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(2, 1.999))?
+        assert model.bone(0)?.get()?.transform.rows[1][3] == 0.0
+        model.set_pose(sample_at(2, 2.0))?
+        assert model.bone(0)?.get()?.transform.rows[1][3] == 4.0
+    }
+}
+
+test "animation cubic tangents scale with the key interval" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(4, 1.0))?
+        assert model.geometry[0].vertex(0).get()?.position.z == 1.0
+    }
+}
+
+test "animation crossfade uses both sample times and defaults absent tracks to rest" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let first = AnimationSample { clip: 0, seconds: 1.0 }
+        let second = AnimationSample { clip: 2, seconds: 2.0 }
+        model.set_pose(.Blend { first, second, amount: 0.25 })?
+        let v = model.geometry[0].vertex(1).get()?.position
+        assert v.x == 3.5 && v.y == 1.0
+    }
+}
+
+test "animation bounds and picking see the same held final pose" {
+    provide { Meshes, CameraMath, Collision } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let ray = Ray { position: Vector3 { x: 4.0, y: 0.2, z: 3.0 }, direction: Vector3 { z: -1.0 } }
+        assert ray.hit_model(model, Matrix.identity()) is .None
+        model.set_pose(sample_at(0, 10.0))?
+        assert model.bounds(Matrix.identity())?.max.x == 6.0
+        assert ray.hit_model(model, Matrix.identity()).get()?.hit.distance == 3.0
+    }
+}
+
+test "animation rejects a singular intermediate scale without publishing the pose" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(0, 0.5))?
+        let result = try model.set_pose(sample_at(3, 1.0))
+        assert result is .Err(.InvalidTransform)
+        assert model.bone(0)?.get()?.transform.rows[0][3] == 2.0
+        assert model.geometry[0].vertex(1).get()?.position.x == 3.0
+    }
+}
+
+test "animation rejects nonfinite and negative sample times" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        for time in [std.f32.NAN, -1.0, std.f32.INFINITY] {
+            let result = try model.set_pose(sample_at(0, time))
+            assert result is .Err(.InvalidTime)
+        }
+    }
+}
+
+test "animation checks the second clip even with zero weight" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let first = AnimationSample { clip: 1, seconds: 0.0 }
+        let second = AnimationSample { clip: 5, seconds: 1.0 }
+        let result = try model.set_pose(.Blend { first, second, amount: 0.0 })
+        assert result is .Err(.OutOfBounds)
+    }
+}
+
+test "animation crossfade refuses extrapolation" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let first = AnimationSample { clip: 0, seconds: 0.5 }
+        for amount in [-0.1f32, 1.01, std.f32.NAN] {
+            let result = try model.set_pose(.Blend { first, second: first, amount })
+            assert result is .Err(.InvalidBlend)
+        }
+    }
+}
+
+test "animation rejects posing a static model" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let result = try model.set_pose(.Rest)
+        assert result is .Err(.NoSkeleton)
+    }
+}
+
+/// Leaves no reference to the library in the model.
+priv fn apply_external(mut model: Model) needs { Meshes, std.sys.Fs }
+    fails { std.Malformed, std.sys.IoError, Model.Error, ModelPose.Error } {
+    let clips = ModelAnimations.load("run.obj")?
+    defer ModelAnimations.close(move clips)
+    model.set_pose_from(clips, sample_at(0, 1.0))?
+}
+
+test "animation external libraries can be closed immediately after posing" {
+    provide { Meshes, std.sys.MemFs } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let farther = RIG.replace("AACAPwAAAAAAAAAAAACgQAAAAAAAAAAA", "AACAPwAAAAAAAAAAAAAQQQAAAAAAAAAA")
+        std.sys.write_text("run.obj", farther)?
+        apply_external(mut model)?
+        assert model.geometry[0].vertex(1).get()?.position.x == 6.0
+    }
+}
+
+test "animation compatibility ignores clip names and the current pose" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(0, 1.0))?
+        let clips = ModelAnimations.decode_gltf(std.bytes.of_str(RIG.replace("Extend", "Reach")))?
+        defer ModelAnimations.close(move clips)
+        assert clips.is_compatible(model)
+    }
+}
+
+test "animation compatibility rejects two absent skeletons" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        assert !model.animations().is_compatible(model)
+    }
+}
+
+test "animation external poses on a static model report the missing skeleton" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let clips = ModelAnimations.decode_gltf(std.bytes.of_str(RIG))?
+        defer ModelAnimations.close(move clips)
+        let result = try model.set_pose_from(clips, sample_at(0, 1.0))
+        assert result is .Err(.NoSkeleton)
+    }
+}
+
+test "animation incompatible rest request leaves the current pose intact" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        model.set_pose(sample_at(0, 1.0))?
+        let clips = ModelAnimations.decode_gltf(std.bytes.of_str(RIG.replace("Tip", "Left")))?
+        defer ModelAnimations.close(move clips)
+        let result = try model.set_pose_from(clips, .Rest)
+        assert result is .Err(.Incompatible) && model.geometry[0].vertex(1).get()?.position.x == 4.0
+    }
+}
+
+test "animation compatibility checks names even with equal joint counts" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let clips = ModelAnimations.decode_gltf(std.bytes.of_str(RIG.replace("Tip", "Left")))?
+        defer ModelAnimations.close(move clips)
+        let result = try model.set_pose_from(clips, sample_at(0, 1.0))
+        assert result is .Err(.Incompatible)
+    }
+}
+
+test "animation compatibility checks rest transforms" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let clips = ModelAnimations.decode_gltf(std.bytes.of_str(RIG.replace("[1,0,0]", "[0,1,0]")))?
+        defer ModelAnimations.close(move clips)
+        assert !clips.is_compatible(model)
+    }
+}
+
+test "animation rejects duplicate joint slots" {
+    provide { Meshes } { assert gltf_rejected(RIG.replace("[2,1]", "[2,2]"), .InvalidData)? }
+}
+
+test "animation checks the inverse bind accessor shape" {
+    provide { Meshes } { assert gltf_rejected(RIG.replace("MAT4", "VEC4"), .InvalidData)? }
+}
+
+test "animation rejects unknown interpolation instead of silently using linear" {
+    provide { Meshes } { assert gltf_rejected(RIG.replace("STEP", "BOUNCE"), .InvalidData)? }
+}
+
+test "animation refuses a second influence set" {
+    provide { Meshes } { assert gltf_rejected(RIG.replace("JOINTS_0", "JOINTS_1"), .Unsupported)? }
+}
+
+test "animation rejects missing weights on a skinned primitive" {
+    provide { Meshes } { assert gltf_rejected(RIG.replace("WEIGHTS_0", "_BLEND"), .InvalidData)? }
+}
+
+test "animation rejects a nonnumeric joint attribute suffix" {
+    provide { Meshes } { assert gltf_rejected(RIG.replace("JOINTS_0", "JOINTS_X"), .InvalidData)? }
+}
+
+test "animation rejects a joint index outside the skin" {
+    provide { Meshes } {
+        assert gltf_rejected(RIG.replace("AQAAAAAAAAAAAQAA", "AgAAAAAAAAAAAQAA"), .InvalidData)?
+    }
+}
+
+test "animation rejects a vertex with no influence" {
+    provide { Meshes } {
+        assert gltf_rejected(RIG.replace("/wAAAP8AAABVqgAA", "AAAAAP8AAABVqgAA"), .InvalidData)?
+    }
+}
+
+test "animation rejects repeated input times" {
+    provide { Meshes } {
+        assert gltf_rejected(RIG.replace("AAAAAAAAAEA=", "AAAAAAAAAAA="), .InvalidData)?
+    }
+}
+
+test "animation rejects two channels writing the same property" {
+    provide { Meshes } {
+        let channel = r#"{"sampler":0,"target":{"node":2,"path":"rotation"}}"#
+        assert gltf_rejected(RIG.replace(channel, "$channel,$channel"), .InvalidData)?
+    }
+}
+
+test "animation rejects a joint outside the active scene" {
+    provide { Meshes } {
+        let text = RIG.replace("\"skins\":", r#""scenes":[{"nodes":[0]}],"skins":"#)
+        assert gltf_rejected(text, .InvalidData)?
+    }
+}
+
+test "animation keeps rigid instances of a skinned primitive unchanged" {
+    provide { Meshes } {
+        let text = RIG.replace("\"nodes\":[", r#""nodes":[{"mesh":0},"#).replace("[2,1]", "[3,2]")
+        let shifted = text.replace("[2]", "[3]").replace("\"node\":2", "\"node\":3").replace("\"node\":1", "\"node\":2")
+        let model = Model.decode_gltf(std.bytes.of_str(shifted))?
+        defer Model.close(move model)
+        model.set_pose(sample_at(0, 1.0))?
+        assert model.mesh_count() == 2 && model.geometry[0].vertex(1).get()?.position.x == 2.0
+        assert model.geometry[1].vertex(1).get()?.position.x == 4.0
+    }
+}
+
+test "animation applies static ancestors between joint parents" {
+    provide { Meshes } {
+        let text = RIG.replace(r#""children":[2]}"#, r#""children":[3]}"#)
+        let rig = text.replace(r#""translation":[1,0,0]}"#, r#""translation":[1,0,0]}, {"translation":[0,0,5],"children":[2]}"#)
+        let model = Model.decode_gltf(std.bytes.of_str(rig))?
+        defer Model.close(move model)
+        model.set_pose(sample_at(2, 2.0))?
+        let m = model.bone(0)?.get()?.transform
+        assert m.rows[1][3] == 4.0 && m.rows[2][3] == 5.0
+    }
+}
+
+test "animation compatibility checks inverse bind matrices" {
+    provide { Meshes } {
+        let model = test_rig()?
+        defer Model.close(move model)
+        let clips = ModelAnimations.decode_gltf(std.bytes.of_str(RIG.replace(",\"inverseBindMatrices\":3", "")))?
+        defer ModelAnimations.close(move clips)
+        assert !clips.is_compatible(model)
+    }
+}
+
+test "animation libraries can omit the mesh entirely" {
+    provide { Meshes } {
+        let text = RIG.replace(r#""mesh":0,"skin":0,"#, "")
+        let library = text.replace(r#""meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],"#, "")
+        let clips = ModelAnimations.decode_gltf(std.bytes.of_str(library))?
+        defer ModelAnimations.close(move clips)
+        assert clips.clip_count() == 5 && clips.clip(1)?.get()?.name == "Spin"
+    }
+}

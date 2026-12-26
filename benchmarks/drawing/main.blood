@@ -1,0 +1,242 @@
+namespace drawbench
+
+extern service Batch {
+    /// Requests a hidden, unfocused window before opening raylib.
+    priv fn hidden() = "bench_hidden";
+    /// Installs a private batch that fits one 256-call sweep.
+    priv fn begin() = "bench_begin";
+    /// Flushes a sweep, returning its vertex count or signature. Zero signals an invalid batch.
+    priv fn flush(validate: bool) -> u64 = "bench_flush";
+    /// Restores the default batch before ending the frame.
+    priv fn end() = "bench_end";
+}
+
+@derive(Copy)
+priv enum DrawError { VisibleWindow, InvalidBatch }
+
+priv const SWEEP: u64 = 256
+priv const WARMUP_BATCHES: u64 = 16
+priv const MEASURED_BATCHES: u64 = 96
+priv const INK: raylib.Color = raylib.Color { r: 170, g: 41, b: 95, a: 222 }
+priv const B: raylib.Vector2 = raylib.Vector2 { x: 11.0, y: 48.0 }
+priv const C: raylib.Vector2 = raylib.Vector2 { x: 25.0, y: 41.0 }
+
+/// Times CPU submission only and checks the final warmup and measured batches.
+priv fn draw_sample<T: ?Discard>(name: str, context: T, run: |T| -> () fails E)
+    needs { Batch, raylib.Graphics, std.sys.Stdio } fails { DrawError, std.sys.IoError, E } {
+    let warm = 0u64
+    let result = 0u64
+    for i in 0..WARMUP_BATCHES {
+        run(context)?
+        warm = Batch.flush(i == WARMUP_BATCHES - 1)
+        if warm == 0 { fail .InvalidBatch }
+    }
+    let allocations = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    let copies = std.perf.buffer_copies()
+    let elapsed = 0u64
+    for i in 0..MEASURED_BATCHES {
+        let start = std.perf.now_ns()
+        run(context)?
+        elapsed += std.perf.now_ns() - start
+        result = Batch.flush(i == MEASURED_BATCHES - 1)
+        if result == 0 { fail .InvalidBatch }
+    }
+    let allocs = std.perf.heap_allocs() - allocations
+    let heap = std.perf.heap_bytes() - bytes
+    let copied = std.perf.buffer_copies() - copies
+    let warmup = SWEEP * WARMUP_BATCHES
+    let calls = SWEEP * MEASURED_BATCHES
+    let line = "$name $warmup $calls $warm $result $elapsed $allocs $heap $copied\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(line))?
+}
+
+/// Submits one pixel sweep with only the first x coordinate changing.
+priv fn draw_pixel(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_pixel(a, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one line sweep with only the first x coordinate changing.
+priv fn draw_line(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_line(raylib.Segment { start: a, end: B }, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one thick line sweep with only the first x coordinate changing.
+priv fn draw_thick_line(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_thick_line(raylib.Segment { start: a, end: B }, 2.5, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one rectangle sweep with only the first x coordinate changing.
+priv fn draw_rectangle(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Rectangle { x: 0.25, y: 8.5, width: 19.0, height: 7.5 }
+    for _ in 0..SWEEP {
+        frame.draw_rectangle(a, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one rectangle outline sweep with only the first x coordinate changing.
+priv fn draw_rectangle_outline(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Rectangle { x: 0.25, y: 8.5, width: 19.0, height: 7.5 }
+    for _ in 0..SWEEP {
+        frame.draw_rectangle_outline(a, 1.5, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one triangle sweep with only the first x coordinate changing.
+priv fn draw_triangle(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_triangle(raylib.Triangle { a, b: B, c: C }, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one triangle outline sweep with only the first x coordinate changing.
+priv fn draw_triangle_outline(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_triangle_outline(raylib.Triangle { a, b: B, c: C }, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one circle sweep with only the first x coordinate changing.
+priv fn draw_circle(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_circle(a, 4.5, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one circle outline sweep with only the first x coordinate changing.
+priv fn draw_circle_outline(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_circle_outline(a, 4.5, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one ellipse sweep with only the first x coordinate changing.
+priv fn draw_ellipse(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_ellipse(a, 6.5, 4.5, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits one ellipse outline sweep with only the first x coordinate changing.
+priv fn draw_ellipse_outline(frame: raylib.Frame) needs { raylib.Graphics } {
+    let a = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_ellipse_outline(a, 6.5, 4.5, INK)
+        a.x += 1.0
+    }
+}
+
+/// Submits the same texture with only the horizontal position changing.
+priv fn draw_texture(frame: raylib.Frame, atlas: raylib.Texture) needs { raylib.Graphics } {
+    let position = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_texture(atlas, position, INK)
+        position.x += 1.0
+    }
+}
+
+/// Submits a flipped region scaled and rotated around the destination center.
+priv fn draw_sprite(frame: raylib.Frame, atlas: raylib.Texture) needs { raylib.Graphics } {
+    let source = raylib.Rectangle { x: 12.0, y: 3.0, width: -8.0, height: 13.0 }
+    let dest = raylib.Rectangle { x: 0.25, y: 8.5, width: 20.0, height: 26.0 }
+    let origin = raylib.Vector2 { x: 10.0, y: 13.0 }
+    for _ in 0..SWEEP {
+        frame.draw_sprite(atlas, source, dest, origin, 25.0, INK)
+        dest.x += 1.0
+    }
+}
+
+/// Submits the same glyph at a changing fractional position using the context's built-in atlas.
+priv fn draw_glyph(frame: raylib.Frame, face: raylib.Font)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Font.Error } {
+    let position = raylib.Vector2 { x: 0.25, y: 8.5 }
+    for _ in 0..SWEEP {
+        frame.draw_codepoint(face, 65, position, 18.5, INK)?
+        position.x += 1.0
+    }
+}
+
+/// Benchmarks CPU vertex submission in a hidden desktop context.
+pub fn main() fails { DrawError, raylib.Window.OpenError, std.Malformed, raylib.Frame.ScreenshotError,
+                      std.sys.IoError, raylib.Image.Error, raylib.Texture.Error, raylib.Font.Error, raylib.Camera3D.Error } {
+    provide { raylib.Desktop, Batch, std.sys.Host } {
+        Batch.hidden()
+        let window = raylib.Window.open(64, 64, "Drawing benchmark")?
+        defer raylib.Window.close(move window)
+        if !window.is_hidden() { fail .VisibleWindow }
+        let pixels = raylib.Image.solid(32, 16, raylib.WHITE)?
+        let atlas = window.textures.take_image(move pixels)?
+        defer raylib.Texture.close(move atlas)
+        let face = window.textures.default_font()?
+        defer raylib.Font.close(move face)
+        let frame = window.begin_frame()
+        defer raylib.Frame.finish(move frame)?
+        Batch.begin()
+        defer Batch.end()
+        draw_sample("pixel", frame, draw_pixel)?
+        draw_sample("line", frame, draw_line)?
+        draw_sample("thick_line", frame, draw_thick_line)?
+        draw_sample("rectangle", frame, draw_rectangle)?
+        draw_sample("rectangle_outline", frame, draw_rectangle_outline)?
+        draw_sample("triangle", frame, draw_triangle)?
+        draw_sample("triangle_outline", frame, draw_triangle_outline)?
+        draw_sample("circle", frame, draw_circle)?
+        draw_sample("circle_outline", frame, draw_circle_outline)?
+        draw_sample("ellipse", frame, draw_ellipse)?
+        draw_sample("ellipse_outline", frame, draw_ellipse_outline)?
+        draw_sample("texture", frame) { f => draw_texture(f, atlas) }?
+        draw_sample("sprite", frame) { f => draw_sprite(f, atlas) }?
+        draw_sample("glyph", frame) { f => draw_glyph(f, face)? }?
+        let camera = raylib.Camera3D { position: raylib.Vector3 { x: 7.0, y: 3.0, z: 10.0 } }
+        let source = raylib.Rectangle { x: 12.0, y: 3.0, width: -8.0, height: 13.0 }
+        let size = raylib.Vector2 { x: 5.0, y: 6.5 }
+        let origin = raylib.Vector2 { x: 2.5, y: 0.75 }
+        frame.with_3d(camera) { scene =>
+            draw_sample("billboard", scene) { world =>
+                let position = raylib.Vector3 { x: 0.25, y: 8.5, z: -3.25 }
+                for _ in 0..SWEEP {
+                    world.draw_billboard(atlas, position, 6.5, INK)
+                    position.x += 1.0
+                }
+            }?
+            draw_sample("billboard_region", scene) { world =>
+                let position = raylib.Vector3 { x: 0.25, y: 8.5, z: -3.25 }
+                for _ in 0..SWEEP {
+                    world.draw_billboard_region(atlas, source, position, size, INK)
+                    position.x += 1.0
+                }
+            }?
+            draw_sample("billboard_pro", scene) { world =>
+                let position = raylib.Vector3 { x: 0.25, y: 8.5, z: -3.25 }
+                for _ in 0..SWEEP {
+                    world.draw_billboard_pro(atlas, source, position, camera.up, size, origin, 25.0, INK)
+                    position.x += 1.0
+                }
+            }?
+        }?
+    }
+}

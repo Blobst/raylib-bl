@@ -1,0 +1,79 @@
+namespace raylib
+
+/// Tests a point against a rectangle, including the top and left edges and excluding bottom and right.
+pub fn Rectangle.contains(rect: Rectangle, point: Vector2) -> bool needs { Collision } {
+    Collision.point_rect(point.x, point.y, rect.x, rect.y, rect.width, rect.height)
+}
+
+/// Tests opposing edges with strict inequalities. Touching edges alone do not intersect.
+/// A zero-width or zero-height rectangle inside another can still pass this test.
+pub fn Rectangle.intersects(rect: Rectangle, other: Rectangle) -> bool needs { Collision } {
+    Collision.rects(rect.x, rect.y, rect.width, rect.height,
+                    other.x, other.y, other.width, other.height)
+}
+
+/// Returns the positive-area overlap, or None for disjoint, touching or empty rectangles.
+pub fn Rectangle.intersection(rect: Rectangle, other: Rectangle) -> Option<Rectangle> needs { Collision } {
+    let overlap = Rectangle { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+    Collision.rect_intersection(rect.x, rect.y, rect.width, rect.height,
+                                other.x, other.y, other.width, other.height, mut overlap)
+    if overlap.width > 0.0 && overlap.height > 0.0 { return .Some(overlap) }
+    .None
+}
+
+/// Tests squared distance including the boundary. The sign of the radius has no effect.
+pub fn Circle.contains(circle: Circle, point: Vector2) -> bool needs { Collision } {
+    Collision.point_circle(point.x, point.y, circle.center.x, circle.center.y, circle.radius)
+}
+
+/// Tests circles including tangency. raylib adds the signed radii before squaring.
+pub fn Circle.intersects(circle: Circle, other: Circle) -> bool needs { Collision } {
+    Collision.circles(circle.center.x, circle.center.y, circle.radius,
+                      other.center.x, other.center.y, other.radius)
+}
+
+/// Tests a circle against the sides and corners, including tangency.
+/// The bounding comparisons use the signed radius and rectangle dimensions.
+pub fn Circle.intersects_rectangle(circle: Circle, rect: Rectangle) -> bool needs { Collision } {
+    Collision.circle_rect(circle.center.x, circle.center.y, circle.radius,
+                          rect.x, rect.y, rect.width, rect.height)
+}
+
+/// Tests the closest point on a finite segment, including tangency.
+/// If the sum of absolute axis differences is at most FLT_EPSILON, only the start is tested.
+pub fn Circle.intersects_segment(circle: Circle, segment: Segment) -> bool needs { Collision } {
+    Collision.circle_segment(circle.center.x, circle.center.y, circle.radius,
+                             segment.start.x, segment.start.y, segment.end.x, segment.end.y)
+}
+
+/// Tests for strictly positive barycentric coordinates. Points on an edge are excluded.
+/// A zero determinant yields no hit with the default floating-point settings.
+pub fn Triangle.contains(triangle: Triangle, point: Vector2) -> bool needs { Collision } {
+    Collision.point_triangle(point.x, point.y, triangle.a.x, triangle.a.y,
+                             triangle.b.x, triangle.b.y, triangle.c.x, triangle.c.y)
+}
+
+/// Tests a point by counting edge crossings, closing the polygon from the last vertex to the first.
+/// Fewer than three vertices return false. More than 2,147,483,647 vertices fail with std.Overflow.
+pub fn Vector2.is_in_polygon(point: Vector2, points: [Vector2]) -> bool
+    needs { Collision } fails { std.Overflow } {
+    Collision.point_polygon(point.x, point.y, points, point_count(points.len())?)
+}
+
+/// Tests the dominant-axis bounds and a strict cross-product margin in pixels.
+/// A nonpositive threshold or zero-length segment always returns false.
+pub fn Segment.contains(segment: Segment, point: Vector2, threshold: i32) -> bool needs { Collision } {
+    Collision.point_segment(point.x, point.y, segment.start.x, segment.start.y,
+                            segment.end.x, segment.end.y, threshold)
+}
+
+/// Returns the crossing point of two finite segments, including shared endpoints.
+/// Parallel and collinear segments, and determinants below FLT_EPSILON in magnitude, yield None.
+pub fn Segment.intersection(segment: Segment, other: Segment) -> Option<Vector2> needs { Collision } {
+    let point = Vector2 { x: 0.0, y: 0.0 }
+    if Collision.segments(segment.start.x, segment.start.y, segment.end.x, segment.end.y,
+                          other.start.x, other.start.y, other.end.x, other.end.y, mut point) {
+        return .Some(point)
+    }
+    .None
+}

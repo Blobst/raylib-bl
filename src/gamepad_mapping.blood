@@ -1,0 +1,85 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum Window.GamepadMappingError { TooLong, InvalidMapping, WrongPlatform, Glfw(GlfwError) }
+
+/// Validates a decimal field before GLFW packs it into eight bits or a hat nibble.
+priv fn gamepad_index(text: str, limit: i32) -> bool {
+    if text.is_empty() { return false }
+    let value = 0i32
+    for i in 0u64..text.len() {
+        let digit = text.byte(i).to_i32() - 48
+        if digit < 0 || digit > 9 { return false }
+        value = value * 10 + digit
+        if value > limit { return false }
+    }
+    true
+}
+
+/// Accepts GLFW button, axis, half-axis, inverted axis and hat sources.
+/// A hat must have both numbers: GLFW otherwise scans beyond the field terminator.
+priv fn gamepad_source(text: str) -> bool {
+    if text.starts_with("b") { return gamepad_index(text[1..text.len()], 255) }
+    if text.starts_with("h") {
+        let parts = text.split(".")
+        if parts.len() != 2 || !gamepad_index(parts[0][1..parts[0].len()], 15) { return false }
+        return parts[1] == "1" || parts[1] == "2" || parts[1] == "4" || parts[1] == "8"
+    }
+    let start = if text.starts_with("a") { 1u64 } else if text.starts_with("+a") || text.starts_with("-a") { 2u64 } else { return false }
+    let end = if text.ends_with("~") { text.len() - 1 } else { text.len() }
+    gamepad_index(text[start..end], 255)
+}
+
+/// Limits destination fields to controls supported by the pinned GLFW parser.
+priv fn gamepad_control(key: str) -> bool {
+    match key {
+        "a" | "b" | "x" | "y" | "back" | "start" | "guide" => true,
+        "leftshoulder" | "rightshoulder" | "leftstick" | "rightstick" => true,
+        "dpup" | "dpright" | "dpdown" | "dpleft" => true,
+        "lefttrigger" | "righttrigger" | "leftx" | "lefty" | "rightx" | "righty" => true,
+        _ => false,
+    }
+}
+
+/// Checks one mapping before GLFW can silently skip an entire line or part of a binding.
+priv fn check_gamepad_mapping(line: str) fails { Window.GamepadMappingError } {
+    if line.len() >= 1024 { fail .TooLong }
+    if line.contains("\r") || line.contains("\n") || line.contains("\0") { fail .InvalidMapping }
+    let fields = line.split(",")
+    if fields.len() < 3 || fields[0].len() != 32 || fields[1].is_empty() || fields[1].len() >= 128 { fail .InvalidMapping }
+    for i in 0u64..32 {
+        let c = line.byte(i)
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)) { fail .InvalidMapping }
+    }
+    let bound = false
+    for i in 2u64..fields.len() {
+        if fields[i].is_empty() && i + 1 == fields.len() { break }
+        let field = fields[i].split(":")
+        if field.len() != 2 { fail .InvalidMapping }
+        if field[0] == "platform" {
+            if field[1] != "Linux" { fail .WrongPlatform }
+        } else {
+            if !gamepad_control(field[0]) || !gamepad_source(field[1]) { fail .InvalidMapping }
+            bound = true
+        }
+    }
+    if !bound { fail .InvalidMapping }
+}
+
+/// Installs or replaces one SDL_GameControllerDB mapping until the window closes.
+/// Pass a 32-hex GUID, name and standard GLFW bindings, optionally with `platform:Linux`.
+/// Invalid or multiline records and unsupported fields fail before changing the mapping.
+/// The 1023-byte limit excludes the terminator. Device state refreshes on the next poll.
+pub fn Window.set_gamepad_mapping(mut window: Window, line: str)
+    needs { Input, Diagnostics } fails { Window.GamepadMappingError } {
+    check_gamepad_mapping(line)?
+    let status = provide { std.mem.Arena } {
+        let mapping = try std.ffi.CStr.from_str(line)
+        match mapping {
+            .Ok(text) => Input.gamepad_mapping(text),
+            .Err(_) => fail .InvalidMapping,
+        }
+    }
+    if status == -1 { fail .InvalidMapping }
+    if glfw_error(status) is .Some(error) { fail .Glfw(error) }
+}

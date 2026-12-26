@@ -1,0 +1,96 @@
+namespace raylib
+
+test "paused seek preserves position through a partial final music buffer" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(8000, 1, Vec.filled(8000, 0.0f32))?
+        defer Wave.close(move wave)
+        let music = device.music(wave.encode_wav()?)?
+        defer Music.close(move music)
+        music.set_looping(false)
+        music.play()
+        music.pause()
+        music.seek(0.75)?
+        music.update()?
+        assert music.position() == 0.75
+        assert !music.is_playing()
+    }
+}
+
+test "music owns its encoded bytes across filesystem replacement" {
+    provide { Audio, std.sys.MemFs } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 800])?
+        defer Wave.close(move wave)
+        wave.save_wav("loop.wav")?
+        let music = device.load_music("loop.wav")?
+        defer Music.close(move music)
+        std.sys.Fs.write("loop.wav", Vec.filled(3000, 0u8))?
+        music.play()
+        music.pause()
+        music.update()?
+        assert music.duration() == 0.1 && music.is_looping()
+    }
+}
+
+test "short loops wrap several times per buffer without advancing while paused" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 97])?
+        defer Wave.close(move wave)
+        let music = device.music(wave.encode_wav()?)?
+        defer Music.close(move music)
+        music.play()
+        music.pause()
+        music.update()?
+        assert music.position() == 0.0
+    }
+}
+
+test "turning looping off retains the cursor of an already queued short clip" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 97])?
+        defer Wave.close(move wave)
+        let music = device.music(wave.encode_wav()?)?
+        defer Music.close(move music)
+        music.play()
+        music.pause()
+        music.update()?
+        music.set_looping(false)
+        assert music.position() == 0.0
+    }
+}
+
+test "seeking exactly to the end leaves the paused decoder unchanged" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 800])?
+        defer Wave.close(move wave)
+        let music = device.music(wave.encode_wav()?)?
+        defer Music.close(move music)
+        music.play()
+        music.pause()
+        let result = try music.seek(music.duration())
+        assert result is .Err(.InvalidPosition)
+        assert music.position() == 0.0
+    }
+}
+
+test "a stopped decoder cannot seek until restarted" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(8000, 1, [0.0f32; 800])?
+        defer Wave.close(move wave)
+        let music = device.music(wave.encode_wav()?)?
+        defer Music.close(move music)
+        let result = try music.seek(0.0)
+        assert result is .Err(.InvalidPosition)
+    }
+}

@@ -1,0 +1,111 @@
+namespace raylib
+
+test "OBJ uses one-based indices in mesh winding order" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.from_vertices(TRI_VERTICES, [2, 0, 1])?
+        defer Mesh.close(move mesh)
+        mesh.save_obj("surface.obj")?
+        assert std.sys.Fs.read_text("surface.obj")?.contains("f 3/3/3 1/1/1 2/2/2\n")
+    }
+}
+
+test "OBJ assigns separate sequential indices to unindexed triangles" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.polygon(3, 1.0)?
+        defer Mesh.close(move mesh)
+        mesh.save_obj("polygon.obj")?
+        assert std.sys.Fs.read_text("polygon.obj")?.contains("f 4/4/4 5/5/5 6/6/6\n")
+    }
+}
+
+test "OBJ retains asymmetric UVs" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.from_vertices(TRI_VERTICES, [])?
+        defer Mesh.close(move mesh)
+        mesh.save_obj("test.obj")?
+        assert std.sys.Fs.read_text("test.obj")?.contains("vt 0.250000 0.750000\n")
+    }
+}
+
+test "OBJ handles positions wider than the upstream estimate" {
+    provide { Meshes, std.sys.MemFs } {
+        let point = Vector3 { x: -3.4e38, y: -3.4e38, z: -3.4e38 }
+        let mesh = Mesh.from_vertices([MeshVertex { position: point }; 120], [])?
+        defer Mesh.close(move mesh)
+        mesh.save_obj("large.obj")?
+        assert std.sys.Fs.read_text("large.obj")?.contains("f 118/118/118 119/119/119 120/120/120\n")
+    }
+}
+
+test "mesh C header uppercases the supplied identifier instead of the path" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.plane(2.0, 1.0, 2, 1)?
+        defer Mesh.close(move mesh)
+        mesh.export_code("file.h", "floor_2")?
+        assert std.sys.Fs.read_text("file.h")?.contains("FLOOR_2_INDEX_DATA[12]")
+    }
+}
+
+test "mesh C header includes generated tangent vectors" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.plane(2.0, 1.0, 2, 1)?
+        defer Mesh.close(move mesh)
+        mesh.generate_tangents()?
+        mesh.export_code("mesh.h", "test")?
+        assert std.sys.Fs.read_text("mesh.h")?.contains("TEST_TANGENT_DATA[24]")
+    }
+}
+
+test "mesh C header omits absent index arrays" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.from_vertices(TRI_VERTICES, [])?
+        defer Mesh.close(move mesh)
+        mesh.export_code("mesh.h", "tri")?
+        assert !std.sys.Fs.read_text("mesh.h")?.contains("INDEX_DATA")
+    }
+}
+
+test "mesh code rejects invalid identifiers before replacing a file" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.from_vertices(TRI_VERTICES, [])?
+        defer Mesh.close(move mesh)
+        std.sys.write_text("kept.h", "original")?
+        let rejected = try { mesh.export_code("kept.h", "a-b")?; false } catch {
+            Mesh.Error.InvalidName => true, _ => ?,
+        }
+        assert rejected && std.sys.Fs.read_text("kept.h")? == "original"
+    }
+}
+
+test "mesh C identifier cannot be truncated at an embedded NUL" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.from_vertices(TRI_VERTICES, [])?
+        defer Mesh.close(move mesh)
+        let at = try { mesh.export_code("mesh.h", "tri\0x")?; 0u64 } catch {
+            std.Malformed { at } => at, _ => ?,
+        }
+        assert at == 3
+    }
+}
+
+test "mesh export accepts the longest valid C identifier without truncating it" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.from_vertices(TRI_VERTICES, [])?
+        defer Mesh.close(move mesh)
+        let name = "ABC012345678901234567890123456789012345678901234567890123456789"
+        mesh.export_code("test.h", name)?
+        assert std.sys.Fs.read_text("test.h")?.contains("${name}_VERTEX_COUNT    3")
+    }
+}
+
+test "mesh export rejects a 64 character C identifier" {
+    provide { Meshes, std.sys.MemFs } {
+        let mesh = Mesh.from_vertices(TRI_VERTICES, [])?
+        defer Mesh.close(move mesh)
+        let name = "ABCD012345678901234567890123456789012345678901234567890123456789"
+        let rejected = try { mesh.export_code("test.h", name)?; false } catch {
+            Mesh.Error.InvalidName => true, _ => ?,
+        }
+        assert rejected
+    }
+}

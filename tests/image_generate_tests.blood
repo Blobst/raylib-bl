@@ -1,0 +1,94 @@
+namespace raylib
+
+/// Exercises generation errors without retaining a linear value on the success path.
+priv fn check_solid(w: i32, h: i32) needs { Images } fails { Image.Error } {
+    let image = Image.solid(w, h, BLANK)?
+    Image.close(move image)
+}
+
+test "image rejects nonpositive height" {
+    provide { Images } {
+        let result = try check_solid(3, 0)
+        assert result is .Err(.InvalidSize)
+    }
+}
+
+test "image area limit applies even if each side would fit" {
+    provide { Images } {
+        let result = try check_solid(4096, 4097)
+        assert result is .Err(.TooLarge)
+    }
+}
+
+test "image maximum signed sides fail before native multiplication" {
+    provide { Images } {
+        let result = try check_solid(2147483647, 2147483647)
+        assert result is .Err(.TooLarge)
+    }
+}
+
+test "image checkerboard cells have independent width and height" {
+    provide { Images } {
+        let image = Image.checkerboard(5, 4, 2, 3, BLUE, RED)?
+        defer Image.close(move image)
+        assert image.pixel(1, 2)? == BLUE && image.pixel(2, 2)? == RED && image.pixel(2, 3)? == BLUE
+    }
+}
+
+test "image 90 degree linear gradient reaches both horizontal endpoints" {
+    provide { Images } {
+        let image = Image.linear_gradient(5, 3, 90, BLUE, SKYBLUE)?
+        defer Image.close(move image)
+        assert image.pixel(0, 2)? == BLUE && image.pixel(4, 2)? == SKYBLUE
+    }
+}
+
+test "image radial gradient starts at the center" {
+    provide { Images } {
+        let image = Image.radial_gradient(8, 4, 0.25, GREEN, BLACK)?
+        defer Image.close(move image)
+        assert image.pixel(4, 2)? == GREEN && image.pixel(6, 2)? == BLACK
+    }
+}
+
+test "image square gradient uses the longer side at its midpoint" {
+    provide { Images } {
+        let image = Image.square_gradient(8, 4, 0.0, WHITE, BLACK)?
+        defer Image.close(move image)
+        assert image.pixel(6, 2)?.r == 127
+    }
+}
+
+test "image Perlin offsets translate the output" {
+    provide { Images } {
+        let a = Image.perlin(7, 5, 0, 0, 1.5)?
+        defer Image.close(move a)
+        let b = Image.perlin(7, 5, 2, -1, 1.5)?
+        defer Image.close(move b)
+        assert a.pixel(4, 2)? == b.pixel(2, 3)?
+    }
+}
+
+test "image cellular unit tiles place a seed in each pixel" {
+    provide { Images, RandomSeed.Live } {
+        let image = Image.cellular(2, 3, 1)?
+        defer Image.close(move image)
+        assert image.pixel(1, 2)? == BLACK
+    }
+}
+
+test "image full white fraction generates opaque white" {
+    provide { Images, RandomSeed.Live } {
+        let image = Image.white_noise(3, 4, 1.0)?
+        defer Image.close(move image)
+        assert image.pixel(1, 3)? == WHITE
+    }
+}
+
+test "image text bytes store UTF-8 and pad with zeros" {
+    provide { Images } {
+        let image = Image.text_bytes(3, 1, "é")?
+        defer Image.close(move image)
+        assert image.pixel(0, 0)?.r == 195 && image.pixel(1, 0)?.r == 169 && image.pixel(2, 0)?.r == 0
+    }
+}

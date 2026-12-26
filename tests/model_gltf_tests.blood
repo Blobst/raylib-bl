@@ -1,0 +1,187 @@
+namespace raylib
+
+priv const GLTF_BUFFER: str = "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAQEAAAAAAAgAAAAEA"
+priv const GLTF_TEST: str = r#"{
+    "asset":{"version":"2.0"},"buffers":[{"byteLength":42,"uri":"test.bin"}],
+    "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":6}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                 {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],
+    "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.5,0.25,0,1]}}],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+    "nodes":[{"translation":[1,4,2],"children":[1,2]}, {"mesh":0,"translation":[3,0,0]},
+             {"mesh":0,"scale":[2,1,1]}, {"mesh":0,"translation":[88,0,0]}],
+    "scenes":[{"nodes":[3]},{"nodes":[0]}],"scene":1
+}"#
+
+/// Encodes the same asymmetric triangle for sidecar and binary chunk tests.
+priv fn gltf_triangle() -> Vec<u8> {
+    let bytes = std.bytes.Bytes.new()
+    for n in [0u32, 0, 0, 0x40000000, 0, 0, 0, 0x40400000, 0] { bytes.push_u32_le(n) }
+    for index in [2u16, 0, 1] { bytes.push_u16_le(index) }
+    std.bytes.Bytes.into_vec(move bytes)
+}
+
+/// Decodes an embedded triangle fixture without file access.
+priv fn gltf_triangle_model() -> Model needs { Meshes } fails { Model.Error, Mesh.Error } {
+    let text = GLTF_TEST.replace("test.bin", GLTF_BUFFER)
+    Model.decode_gltf(std.bytes.of_str(text))?
+}
+
+/// Checks the error category, still releasing unexpected success values.
+priv fn gltf_rejected(text: str, expected: Model.Error) -> bool needs { Meshes } fails { Mesh.Error, Model.Error } {
+    try {
+        let model = Model.decode_gltf(std.bytes.of_str(text))?
+        Model.close(move model)
+        false
+    } catch {
+        Model.Error.MissingAsset => expected == .MissingAsset,
+        Model.Error.InvalidData => expected == .InvalidData,
+        Model.Error.Unsupported => expected == .Unsupported,
+        _ => ?,
+    }
+}
+
+test "glTF instances share an indexed mesh" {
+    provide { Meshes } {
+        let model = gltf_triangle_model()?
+        defer Model.close(move model)
+        assert model.mesh_count() == 1 && model.part_count() == 2
+        assert model.geometry[0].triangle(0).get()?.a == 2
+    }
+}
+
+test "glTF bounds compose parents and exclude the inactive scene" {
+    provide { Meshes, CameraMath } {
+        let model = gltf_triangle_model()?
+        defer Model.close(move model)
+        let box = model.bounds(Matrix.identity())?
+        assert box.min.x == 1.0 && box.max.x == 6.0 && box.max.y == 7.0 && box.max.z == 2.0
+    }
+}
+
+test "glTF diffuse color occupies a distinct material slot" {
+    provide { Meshes } {
+        let model = gltf_triangle_model()?
+        defer Model.close(move model)
+        assert model.part(0).get()?.material == 1
+        assert model.material(1).get()?.tint == Color { r: 128, g: 64, b: 0 }
+    }
+}
+
+test "glTF resolves a binary file relative to its document" {
+    provide { Meshes, std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("asset")?
+        std.sys.write_text("asset/scene.gltf", GLTF_TEST)?
+        std.sys.Fs.write("asset/test.bin", gltf_triangle())?
+        let model = Model.load("asset/scene.gltf")?
+        defer Model.close(move model)
+        assert model.geometry[0].vertex(2).get()?.position.y == 3.0
+    }
+}
+
+test "glTF memory decoding refuses external paths" {
+    provide { Meshes } { assert gltf_rejected(GLTF_TEST, .MissingAsset)? }
+}
+
+test "glTF refuses a truncated embedded buffer" {
+    provide { Meshes } {
+        assert gltf_rejected(GLTF_TEST.replace("test.bin", "data:application/octet-stream;base64,AAAA"), .InvalidData)?
+    }
+}
+
+test "glTF validates the end of a strided accessor" {
+    provide { Meshes } {
+        let input = GLTF_TEST.replace("test.bin", GLTF_BUFFER).replace("\"byteLength\":36", "\"byteLength\":36,\"byteStride\":16")
+        assert gltf_rejected(input, .InvalidData)?
+    }
+}
+
+test "glTF rejects unaligned index reads" {
+    provide { Meshes } {
+        let input = GLTF_TEST.replace("test.bin", GLTF_BUFFER).replace("\"byteOffset\":36", "\"byteOffset\":35")
+        assert gltf_rejected(input, .InvalidData)?
+    }
+}
+
+test "glTF rejects lines rather than interpreting them as triangles" {
+    provide { Meshes } {
+        let input = GLTF_TEST.replace("test.bin", GLTF_BUFFER).replace("\"indices\":1", "\"indices\":1,\"mode\":1")
+        assert gltf_rejected(input, .Unsupported)?
+    }
+}
+
+test "glTF preserves embedded base color map bytes" {
+    provide { Meshes } {
+        let input = GLTF_TEST.replace("test.bin", GLTF_BUFFER).replace("\"materials\":", r#""images":[{"uri":"data:image/png;base64,AQIDBA=="}],"textures":[{"source":0}],"materials":"#)
+        let text = input.replace("\"baseColorFactor\":", r#""baseColorTexture":{"index":0},"baseColorFactor":"#)
+        let model = Model.decode_gltf(std.bytes.of_str(text))?
+        defer Model.close(move model)
+        assert model.material(1).get()?.image == .Some(0)
+        assert model.images[0].len() == 4 && model.images[0][3] == 4
+    }
+}
+
+/// Packs a complete GLB with padded JSON and binary chunks for file and memory tests.
+priv fn triangle_glb() -> Vec<u8> {
+    let text = GLTF_TEST.replace(",\"uri\":\"test.bin\"", "")
+    while text.len() % 4 != 0 { text.push(" ") }
+    let data = std.bytes.Bytes.new()
+    data.push_str("glTF")
+    data.push_u32_le(2)
+    data.push_u32_le(text.len().to_u32() + 72)
+    data.push_u32_le(text.len().to_u32())
+    data.push_str("JSON")
+    data.push_str(text)
+    data.push_u32_le(44)
+    data.push_u32_le(0x004e4942)
+    data.push_bytes(gltf_triangle())
+    data.push_u16_le(0)
+    std.bytes.Bytes.into_vec(move data)
+}
+
+test "GLB binary chunk geometry outlives its source bytes" {
+    provide { Meshes } {
+        let bytes = triangle_glb()
+        let model = Model.decode_gltf(bytes)?
+        defer Model.close(move model)
+        bytes.clear()
+        assert model.geometry[0].vertex(1).get()?.position.x == 2.0
+    }
+}
+
+test "glTF retains the double-sided material flag" {
+    provide { Meshes } {
+        let text = GLTF_TEST.replace("test.bin", GLTF_BUFFER).replace("\"pbrMetallicRoughness\":", "\"doubleSided\":true,\"pbrMetallicRoughness\":")
+        let model = Model.decode_gltf(std.bytes.of_str(text))?
+        defer Model.close(move model)
+        assert model.material(1).get()?.double_sided && !model.material(0).get()?.double_sided
+    }
+}
+
+test "glTF refuses a cyclic node hierarchy before resolving parent transforms" {
+    provide { Meshes } {
+        let text = GLTF_TEST.replace("test.bin", GLTF_BUFFER).replace("\"children\":[1,2]", "\"children\":[0,1,2]")
+        assert gltf_rejected(text, .InvalidData)?
+    }
+}
+
+test "glTF refuses required extensions rather than ignoring them" {
+    provide { Meshes } {
+        let text = GLTF_TEST.replace("\"asset\":", r#""extensionsRequired":["KHR_draco_mesh_compression"],"asset":"#)
+        assert gltf_rejected(text, .Unsupported)?
+    }
+}
+
+test "glTF rejects an out-of-range index before narrowing it" {
+    provide { Meshes } {
+        let text = GLTF_TEST.replace("test.bin", GLTF_BUFFER.replace("AgAAAAEA", "AwAAAAEA"))
+        assert gltf_rejected(text, .InvalidData)?
+    }
+}
+
+test "glTF rejects invalid diffuse factors after building the parser document" {
+    provide { Meshes } {
+        let text = GLTF_TEST.replace("test.bin", GLTF_BUFFER).replace("[0.5,0.25,0,1]", "[0.5,0.25,0,2]")
+        assert gltf_rejected(text, .InvalidData)?
+    }
+}

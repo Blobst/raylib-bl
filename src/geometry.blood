@@ -1,0 +1,22 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+pub struct Vector2 { pub x: f32, pub y: f32 }
+
+@repr(C) @derive(Copy)
+pub struct Rectangle { pub x: f32, pub y: f32, pub width: f32, pub height: f32 }
+
+@derive(Copy)
+pub struct Circle { pub center: Vector2, pub radius: f32 }
+
+@derive(Copy)
+pub struct Segment { pub start: Vector2, pub end: Vector2 }
+
+@derive(Copy)
+pub struct Triangle { pub a: Vector2, pub b: Vector2, pub c: Vector2 }
+
+/// Converts a slice length to raylib's signed point count without truncation.
+priv fn point_count(length: u64) -> i32 fails { std.Overflow } {
+    if length > 2147483647 { fail std.Overflow {} }
+    length.to_i32()
+}

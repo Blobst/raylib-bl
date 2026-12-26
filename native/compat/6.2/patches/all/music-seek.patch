@@ -1,0 +1,24 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -1858,11 +1858,11 @@
+     {
+ #if SUPPORT_FILEFORMAT_WAV
+-        case MUSIC_AUDIO_WAV: drwav_seek_to_pcm_frame((drwav *)music.ctxData, positionInFrames); break;
++        case MUSIC_AUDIO_WAV: if (!drwav_seek_to_pcm_frame((drwav *)music.ctxData, positionInFrames)) { rlb_stream_error = RLB_DECODE; return; } break;
+ #endif
+ #if SUPPORT_FILEFORMAT_OGG
+-        case MUSIC_AUDIO_OGG: stb_vorbis_seek_frame((stb_vorbis *)music.ctxData, positionInFrames); break;
++        case MUSIC_AUDIO_OGG: if (!stb_vorbis_seek((stb_vorbis *)music.ctxData, positionInFrames)) { rlb_stream_error = RLB_DECODE; return; } break;
+ #endif
+ #if SUPPORT_FILEFORMAT_MP3
+-        case MUSIC_AUDIO_MP3: drmp3_seek_to_pcm_frame((drmp3 *)music.ctxData, positionInFrames); break;
++        case MUSIC_AUDIO_MP3: if (!drmp3_seek_to_pcm_frame((drmp3 *)music.ctxData, positionInFrames)) { rlb_stream_error = RLB_DECODE; return; } break;
+ #endif
+ #if SUPPORT_FILEFORMAT_QOA
+@@ -1877,5 +1877,5 @@
+ #endif
+ #if SUPPORT_FILEFORMAT_FLAC
+-        case MUSIC_AUDIO_FLAC: drflac_seek_to_pcm_frame((drflac *)music.ctxData, positionInFrames); break;
++        case MUSIC_AUDIO_FLAC: if (!drflac_seek_to_pcm_frame((drflac *)music.ctxData, positionInFrames)) { rlb_stream_error = RLB_DECODE; return; } break;
+ #endif
+         default: break;

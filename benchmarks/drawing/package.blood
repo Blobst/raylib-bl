@@ -1,0 +1,8 @@
+Package {
+    name: "drawbench"
+    ffi: Ffi {
+        symbols: ["bench_hidden", "bench_begin", "bench_flush", "bench_end"]
+        linux: Link { libs: ["rlb_batch"] }
+    }
+    deps: [Dep { name: "raylib", allow_ffi: true }]
+}

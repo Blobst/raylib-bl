@@ -1,0 +1,62 @@
+--- a/src/external/rlsw.h
++++ b/src/external/rlsw.h
+@@ -2512,14 +2512,15 @@
+     if (RLSW.userState & SW_STATE_SCISSOR_TEST)
+     {
+-        int xMin = sw_clamp_int(RLSW.scMin[0], 0, colorBuffer->width - 1);
+-        int xMax = sw_clamp_int(RLSW.scMax[0], 0, colorBuffer->width - 1);
+-        int yMin = sw_clamp_int(RLSW.scMin[1], 0, colorBuffer->height - 1);
+-        int yMax = sw_clamp_int(RLSW.scMax[1], 0, colorBuffer->height - 1);
++        // raylib-bl: swScissor stores exclusive upper bounds, including for clears.
++        int xMin = sw_clamp_int(RLSW.scMin[0], 0, colorBuffer->width);
++        int xMax = sw_clamp_int(RLSW.scMax[0], 0, colorBuffer->width);
++        int yMin = sw_clamp_int(RLSW.scMin[1], 0, colorBuffer->height);
++        int yMax = sw_clamp_int(RLSW.scMax[1], 0, colorBuffer->height);
+
+         int w = xMax - xMin;
+-        for (int y = yMin; y <= yMax; y++)
++        for (int y = yMin; y < yMax; y++)
+         {
+             uint8_t *row = dst + (y*colorBuffer->width + xMin)*SW_FRAMEBUFFER_COLOR_SIZE;
+-            for (int x = 0; x <= w; x++, row += SW_FRAMEBUFFER_COLOR_SIZE)
++            for (int x = 0; x < w; x++, row += SW_FRAMEBUFFER_COLOR_SIZE)
+             {
+                 for (int b = 0; b < SW_FRAMEBUFFER_COLOR_SIZE; b++) row[b] = pixel[b];
+@@ -2551,14 +2552,15 @@
+     if (RLSW.userState & SW_STATE_SCISSOR_TEST)
+     {
+-        int xMin = sw_clamp_int(RLSW.scMin[0], 0, depthBuffer->width - 1);
+-        int xMax = sw_clamp_int(RLSW.scMax[0], 0, depthBuffer->width - 1);
+-        int yMin = sw_clamp_int(RLSW.scMin[1], 0, depthBuffer->height - 1);
+-        int yMax = sw_clamp_int(RLSW.scMax[1], 0, depthBuffer->height - 1);
++        // raylib-bl: swScissor stores exclusive upper bounds, including for clears.
++        int xMin = sw_clamp_int(RLSW.scMin[0], 0, depthBuffer->width);
++        int xMax = sw_clamp_int(RLSW.scMax[0], 0, depthBuffer->width);
++        int yMin = sw_clamp_int(RLSW.scMin[1], 0, depthBuffer->height);
++        int yMax = sw_clamp_int(RLSW.scMax[1], 0, depthBuffer->height);
+
+         int w = xMax - xMin;
+-        for (int y = yMin; y <= yMax; y++)
++        for (int y = yMin; y < yMax; y++)
+         {
+             uint8_t *row = dst + (y*depthBuffer->width + xMin)*SW_FRAMEBUFFER_DEPTH_SIZE;
+-            for (int x = 0; x <= w; x++, row += SW_FRAMEBUFFER_DEPTH_SIZE)
++            for (int x = 0; x < w; x++, row += SW_FRAMEBUFFER_DEPTH_SIZE)
+             {
+                 for (int b = 0; b < SW_FRAMEBUFFER_DEPTH_SIZE; b++) row[b] = pixel[b];
+@@ -5838,4 +5840,9 @@
+         int py = y;
+
++        // raylib-bl: Rounding a clipped line endpoint can still land outside the scissor.
++        if ((RLSW.userState & SW_STATE_SCISSOR_TEST) &&
++            ((px < RLSW.scMin[0]) || (px >= RLSW.scMax[0]) || (py < RLSW.scMin[1]) || (py >= RLSW.scMax[1])))
++            goto advance;
++
+         int baseOffset = py*fbWidth + px;
+         uint8_t *cPtr = cPixels + baseOffset*SW_FRAMEBUFFER_COLOR_SIZE;
+@@ -5870,4 +5877,5 @@
+     #endif
+
++    advance:
+         // Advance unconditionally: depth test only guards the write above
+         x += xInc;

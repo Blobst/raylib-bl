@@ -1,0 +1,53 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum MouseCursor {
+    Default, Arrow, IBeam, Crosshair, PointingHand
+    ResizeEW, ResizeNS, ResizeNWSE, ResizeNESW, ResizeAll, NotAllowed
+}
+
+/// Maps the standard cursor shapes to the raylib 6.2 MouseCursor constants.
+priv fn mouse_cursor_code(shape: MouseCursor) -> i32 {
+    match shape {
+        .Default => 0, .Arrow => 1, .IBeam => 2, .Crosshair => 3, .PointingHand => 4,
+        .ResizeEW => 5, .ResizeNS => 6, .ResizeNWSE => 7, .ResizeNESW => 8,
+        .ResizeAll => 9, .NotAllowed => 10,
+    }
+}
+
+/// Selects a system cursor without changing its visibility. Default restores the platform pointer.
+/// GLFW owns each cached cursor until window close. Missing theme shapes can fail with `CursorUnavailable`.
+pub fn Window.set_mouse_cursor(mut window: Window, shape: MouseCursor)
+    needs { WindowHost, Input, Diagnostics } fails { GlfwError } {
+    check_glfw(Input.set_mouse_cursor(mouse_cursor_code(shape)))?
+}
+
+/// Shows the pointer and releases any cursor lock without requesting recentering.
+/// Synchronous platform errors are reported as `GlfwError`.
+pub fn Window.show_cursor(mut window: Window) needs { WindowHost, Input, Diagnostics } fails { GlfwError } {
+    check_glfw(Input.cursor_mode(0))?
+}
+
+/// Hides the pointer without locking it. A previously disabled cursor is unlocked.
+/// Synchronous platform errors are reported as `GlfwError`.
+pub fn Window.hide_cursor(mut window: Window) needs { WindowHost, Input, Diagnostics } fails { GlfwError } {
+    check_glfw(Input.cursor_mode(1))?
+}
+
+/// Reads raylib's visibility flag. Both hidden and disabled cursors report true.
+pub fn Window.is_cursor_hidden(window: Window) -> bool needs { Input } {
+    Input.is_cursor_hidden()
+}
+
+/// Releases the cursor lock and shows the pointer. Recenters only on focused X11 windows.
+/// Wayland resumes the last physical position. Synchronous GLFW errors propagate.
+pub fn Window.enable_cursor(mut window: Window) needs { WindowHost, Input, Diagnostics } fails { GlfwError } {
+    check_glfw(Input.cursor_mode(2))?
+}
+
+/// Hides the cursor and requests a lock for unbounded relative movement.
+/// Focus and pointer entry can delay capture. A Wayland compositor without relative
+/// pointer or pointer-constraint support reports `GlfwError.FeatureUnavailable`.
+pub fn Window.disable_cursor(mut window: Window) needs { WindowHost, Input, Diagnostics } fails { GlfwError } {
+    check_glfw(Input.cursor_mode(3))?
+}

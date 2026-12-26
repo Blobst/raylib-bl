@@ -1,0 +1,21 @@
+--- a/src/external/par_shapes.h
++++ b/src/external/par_shapes.h
+@@ -223,7 +223,7 @@
+ #include <errno.h>
+ 
+ static float par_shapes__epsilon_welded_normals = 0.001;
+-static float par_shapes__epsilon_degenerate_sphere = 0.0001;
++static _Thread_local float par_shapes__epsilon_degenerate_sphere = 0.0001;
+ 
+ static void par_shapes__sphere(float const* uv, float* xyz, void*);
+ static void par_shapes__hemisphere(float const* uv, float* xyz, void*);
+@@ -1578,7 +1578,8 @@
+     return clone;
+ }
+ 
+-static struct {
++// raylib-bl: simultaneous CPU mesh generation must not share sort pointers.
++static _Thread_local struct {
+     float const* points;
+     int gridsize;
+ } par_shapes__sort_context;

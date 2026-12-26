@@ -1,0 +1,59 @@
+--- a/src/external/glfw/src/x11_window.c
++++ b/src/external/glfw/src/x11_window.c
+@@ -1591,10 +1591,15 @@
+ 
+                 if (list)
+                 {
+-                    count = _glfwGetWindowPropertyX11(_glfw.x11.xdnd.source,
+-                                                      _glfw.x11.XdndTypeList,
+-                                                      XA_ATOM,
+-                                                      (unsigned char**) &formats);
++                    // raylib-bl: bound the type list and check its width before indexing it.
++                    Atom type;
++                    int format;
++                    unsigned long after;
++                    if (XGetWindowProperty(_glfw.x11.display, _glfw.x11.xdnd.source,
++                                           _glfw.x11.XdndTypeList, 0, 4096, False, XA_ATOM,
++                                           &type, &format, &count, &after, (unsigned char**) &formats) != Success ||
++                        type != XA_ATOM || format != 32 || after)
++                        count = 0;
+                 }
+                 else
+                 {
+@@ -1696,30 +1701,12 @@
+ 
+         case SelectionNotify:
+         {
+-            if (event->xselection.property == _glfw.x11.XdndSelection)
+-            {
+-                // The converted data from the drag operation has arrived
+-                char* data;
+-                const unsigned long result =
+-                    _glfwGetWindowPropertyX11(event->xselection.requestor,
+-                                              event->xselection.property,
+-                                              event->xselection.target,
+-                                              (unsigned char**) &data);
+-
+-                if (result)
+-                {
+-                    int count;
+-                    char** paths = _glfwParseUriList(data, &count);
+-
+-                    _glfwInputDrop(window, count, (const char**) paths);
+-
+-                    for (int i = 0;  i < count;  i++)
+-                        _glfw_free(paths[i]);
+-                    _glfw_free(paths);
+-                }
+-
+-                if (data)
+-                    XFree(data);
++            if (event->xselection.selection == _glfw.x11.XdndSelection &&
++                event->xselection.target == _glfw.x11.text_uri_list && _glfw.x11.xdnd.source)
++            {
++                // raylib-bl: preserve byte lengths and check the actual property type.
++                extern int rlb_x11_drop(Window requestor, Atom property);
++                const int result = rlb_x11_drop(window->x11.handle, event->xselection.property);
+ 
+                 if (_glfw.x11.xdnd.version >= 2)
+                 {

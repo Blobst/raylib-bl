@@ -1,0 +1,34 @@
+namespace raylib
+
+test "billboard regions start at the top left of the selected texels" {
+    let rect = billboard_source(Rectangle { x: 3.0, y: 9.0, width: 17.0, height: 7.0 }, 32, false)
+    assert rect.x == 3.0 && rect.y == 9.0 && rect.width == 17.0 && rect.height == 7.0
+}
+
+test "billboard horizontal flip starts at the right edge" {
+    let rect = billboard_source(Rectangle { x: 3.0, y: 9.0, width: -17.0, height: 7.0 }, 32, false)
+    assert rect.x == 20.0 && rect.width == -17.0
+}
+
+test "billboard vertical flip starts at the bottom edge" {
+    let rect = billboard_source(Rectangle { x: 3.0, y: 9.0, width: 17.0, height: -7.0 }, 32, false)
+    assert rect.y == 16.0 && rect.height == -7.0
+}
+
+test "billboard render attachments count rows from the opposite edge" {
+    let rect = billboard_source(Rectangle { x: 3.0, y: 9.0, width: 17.0, height: 7.0 }, 32, true)
+    assert rect.y == 23.0 && rect.height == -7.0
+}
+
+test "billboard attachment inversion cancels an explicit vertical flip" {
+    let rect = billboard_source(Rectangle { x: 3.0, y: 9.0, width: 17.0, height: -7.0 }, 32, true)
+    assert rect.y == 16.0 && rect.height == 7.0
+}
+
+test "billboard sizing rejects negative world sizes" {
+    assert !billboard_size(Vector2 { x: -2.0, y: 3.0 })
+}
+
+test "billboard sizing rejects nonfinite height" {
+    assert !billboard_size(Vector2 { x: 2.0, y: std.f32.INFINITY })
+}

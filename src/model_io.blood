@@ -1,0 +1,28 @@
+namespace raylib
+
+/// Skips an optional UTF-8 byte order mark on text assets, never on binary GLB.
+priv fn model_text_start(bytes: [u8]) -> u64 {
+    if std.bytes.starts_with(bytes, [0xefu8, 0xbb, 0xbf]) { return 3 }
+    0
+}
+
+/// Loads a trusted model by content, regardless of the filename. GLB starts with
+/// `glTF`. A JSON object must validate as glTF 2.0. Other text must parse as Wavefront
+/// directives and produce at least one face. A failed parse never tries another format.
+/// OBJ supports convex faces, separate or negative indices, Kd, d, Tr and plain map_Kd.
+/// UVs are converted from bottom-left; absent normals default to positive Y.
+/// glTF/GLB uses the default or first scene, local buffers, diffuse maps and optional
+/// skeletal animation. Skinned models start at their rest pose.
+/// Reads regular files only. The initial read is limited to 256 MiB before detection;
+/// OBJ parsing additionally rejects inputs over 64 MiB with `Model.Error.TooLarge`.
+/// Companions are relative to the file that names them. Read limits are 4 MiB per MTL
+/// and 256 MiB per buffer or map. Exceeding a read limit fails with `std.sys.IoError`.
+/// Use only trusted paths and assets. Map decoding is deferred until `take_model`.
+pub fn Model.load(path: str) -> Model needs { Meshes, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, Model.Error, Mesh.Error } {
+    let bytes = read_asset(path)?
+    if std.bytes.starts_with(bytes, b"glTF") { return load_gltf(path, bytes)? }
+    let text = bytes[model_text_start(bytes)..]
+    if std.bytes.starts_with(std.bytes.trim_ascii_start(text), b"{") { return load_gltf(path, bytes)? }
+    parse_obj(path, move bytes, .BottomLeft)?
+}

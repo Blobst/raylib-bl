@@ -1,0 +1,34 @@
+--- a/src/rmodels.c
++++ b/src/rmodels.c
+@@ -1756,6 +1756,7 @@
+     // Create instances buffer
+     instanceTransform = (float16 *)RL_CALLOC(instances, sizeof(float16));
++    if (!instanceTransform) { rlb_instance_error = IMG_MEMORY; rlDisableShader(); return; }
+ 
+     // Fill buffer with instances transformations as float16 arrays
+     for (int i = 0; i < instances; i++) instanceTransform[i] = MatrixToFloatV(transforms[i]);
+ 
+@@ -1767,6 +1768,7 @@
+     // anecdotally glMapBuffer() seems quite slow (syncs) while glBufferSubData() seems
+     // no faster, since all the transform matrices are transferred anyway
+     instancesVboId = rlLoadVertexBuffer(instanceTransform, instances*sizeof(float16), false);
++    if (!rlb_instances_ready(instancesVboId)) { RL_FREE(instanceTransform); return; }
+ 
+     // Instances transformation matrices are sent to shader attribute location: SHADER_LOC_VERTEX_INSTANCETRANSFORM
+     if (material.shader.locs[SHADER_LOC_VERTEX_INSTANCETRANSFORM] != -1)
+@@ -1925,6 +1927,7 @@
+         }
+     }
+ 
++    rlb_instances_release(material.shader, instancesVboId);
+     // Disable all possible vertex array objects (or VBOs)
+     rlDisableVertexArray();
+     rlDisableVertexBuffer();
+@@ -1933,7 +1936,5 @@
+     // Disable shader program
+     rlDisableShader();
+ 
+-    // Remove instance transforms buffer
+-    rlUnloadVertexBuffer(instancesVboId);
+     RL_FREE(instanceTransform);
+ #endif

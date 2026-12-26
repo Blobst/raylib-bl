@@ -1,0 +1,158 @@
+namespace examples.gamepad_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 38 }
+priv const PANEL: raylib.Color = raylib.Color { r: 27, g: 39, b: 61 }
+priv const SHELL: raylib.Color = raylib.Color { r: 58, g: 77, b: 111 }
+priv const FAINT: raylib.Color = raylib.Color { r: 165, g: 186, b: 217 }
+priv const MINT: raylib.Color = raylib.Color { r: 95, g: 234, b: 202 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 145, b: 110 }
+priv const GRID: raylib.Color = raylib.Color { r: 46, g: 63, b: 91 }
+priv const BUTTONS: [raylib.GamepadButton; 15] = [
+    .DpadUp, .DpadRight, .DpadDown, .DpadLeft, .FaceUp, .FaceRight, .FaceDown, .FaceLeft,
+    .Back, .Guide, .Start, .LeftStick, .RightStick, .LeftBumper, .RightBumper
+]
+
+/// Prefers a mapped controller but still shows an unrecognized joystick.
+priv fn first_slot(window: raylib.Window) -> i32 needs { raylib.Input } {
+    for slot in 0i32..raylib.GAMEPAD_SLOTS { if window.is_gamepad_mapped(slot) { return slot } }
+    for slot in 0i32..raylib.GAMEPAD_SLOTS { if window.is_gamepad_available(slot) { return slot } }
+    0
+}
+
+/// Keeps the gesture display usable when a device name is absent or not valid UTF-8.
+priv fn device_name(window: raylib.Window, slot: i32) -> str needs { raylib.Input } {
+    if !window.is_gamepad_available(slot) { return "No controller" }
+    if !window.is_gamepad_mapped(slot) { return "No mapping" }
+    if (try window.gamepad_name(slot)) is .Ok(.Some(name)) { return name }
+    "Gamepad"
+}
+
+/// Displays the analog trigger pressure above the corresponding digital bumper.
+priv fn trigger(frame: raylib.Frame, x: i32, text: str, pressure: f32, pressed: bool)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    frame.draw_text(text, x, 146, 20, FAINT)?
+    frame.draw_rectangle_at(x + 36, 150, 106, 12, INK)
+    frame.draw_rectangle_at(x + 36, 150, ((pressure + 1.0) * 53.0).to_i32(), 12, PEACH)
+    frame.draw_rounded_rectangle(raylib.Rectangle { x: x.to_f32() + 10.0, y: 182.0, width: 122.0, height: 30.0 },
+        1.0, 8, if pressed { MINT } else { FAINT })
+}
+
+/// Shows both signed axes and the stick's own push switch.
+priv fn stick(frame: raylib.Frame, x: i32, motion: raylib.Vector2, pushed: bool) needs { raylib.Graphics } {
+    frame.draw_circle_at(x, 326, 36.0, INK)
+    frame.draw_circle_at(x, 326, 28.0, PANEL)
+    let knob = raylib.Vector2 { x: x.to_f32() + 15.0 * motion.x, y: 326.0 + 15.0 * motion.y }
+    frame.draw_circle(knob, 16.0, if pushed { PEACH } else { MINT })
+    frame.draw_circle(knob, 9.0, INK)
+}
+
+/// Lights the physical button positions rather than assuming printed labels.
+priv fn pad(frame: raylib.Frame, down: [bool; 15], left: raylib.Vector2, right: raylib.Vector2, lt: f32, rt: f32)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    trigger(frame, 80, "LT", lt, down[13])?
+    trigger(frame, 300, "RT", rt, down[14])?
+    frame.draw_rounded_rectangle(raylib.Rectangle { x: 72.0, y: 194.0, width: 378.0, height: 164.0 }, 0.8, 16, SHELL)
+    for x in [72.0f32, 322.0] {
+        frame.draw_rounded_rectangle(raylib.Rectangle { x, y: 194.0, width: 128.0, height: 210.0 }, 1.0, 16, SHELL)
+    }
+    frame.draw_circle_at(204, 326, 45.0, SHELL)
+    frame.draw_circle_at(318, 326, 45.0, SHELL)
+    stick(frame, 204, left, down[11])
+    stick(frame, 318, right, down[12])
+    frame.draw_rectangle_at(123, 219, 26, 78, INK)
+    frame.draw_rectangle_at(97, 245, 78, 26, INK)
+    let dx = [0i32, 1, 0, -1]
+    let dy = [-1i32, 0, 1, 0]
+    for i in 0..4 {
+        frame.draw_rectangle_at(127 + dx[i] * 26, 249 + dy[i] * 26, 18, 18, if down[i] { MINT } else { SHELL })
+        let x = 386 + dx[i] * 30
+        let y = 258 + dy[i] * 30
+        frame.draw_circle_at(x, y, 17.0, INK)
+        frame.draw_circle_at(x, y, 12.0, if down[i + 4] { PEACH } else { FAINT })
+    }
+    for i in 0..3 {
+        frame.draw_circle_at(225 + i.to_i32() * 36, 248, if i == 1 { 13.0 } else { 8.0 }, if down[i + 8] { MINT } else { INK })
+    }
+}
+
+/// Names a recognized gesture for the short-lived status label.
+priv fn label(gesture: raylib.Gesture) -> str {
+    match gesture {
+        .Tap => "Tap", .DoubleTap => "Double tap", .Hold => "Hold", .Drag => "Drag",
+        .SwipeUp => "Swipe up", .SwipeDown => "Swipe down", .SwipeLeft => "Swipe left", .SwipeRight => "Swipe right",
+        .PinchIn => "Pinch in", .PinchOut => "Pinch out",
+    }
+}
+
+/// Reconstructs the press position from raylib's normalized displacement.
+priv fn trace(frame: raylib.Frame, point: raylib.Vector2, delta: raylib.Vector2, active: bool) needs { raylib.Graphics } {
+    for i in 1i32..11 { frame.draw_rectangle_at(512 + i * 32, 132, 1, 256, GRID) }
+    for i in 1i32..8 { frame.draw_rectangle_at(512, 132 + i * 32, 352, 1, GRID) }
+    if active {
+        let start = raylib.Vector2 { x: point.x - 896.0 * delta.x, y: point.y - 544.0 * delta.y }
+        frame.draw_thick_line(raylib.Segment { start, end: point }, 4.0, PEACH)
+        frame.draw_circle(start, 10.0, PEACH)
+        frame.draw_circle(start, 6.0, PANEL)
+        frame.draw_ring(point, 19.0, 22.0, raylib.Arc {}, PEACH)
+        frame.draw_circle(point, 11.0, raylib.WHITE)
+    } else { frame.draw_circle(point, 6.0, FAINT) }
+}
+
+/// Compares a controller's live layout with single-pointer gestures. No controller is required.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.TextError, raylib.Frame.ScreenshotError, std.Malformed } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • gamepad lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let slot = first_slot(window)
+        let status = ""
+        let until = 0.0f64
+        let keys = [raylib.Key.One, .Two, .Three, .Four]
+        while !window.should_close() {
+            for i in 0..keys.len() { if window.is_key_pressed(keys[i]) { slot = i.to_i32() } }
+            let mapped = window.is_gamepad_mapped(slot)
+            let name = device_name(window, slot)
+            let down = [false; 15]
+            for i in 0..BUTTONS.len() { down[i] = window.is_gamepad_button_down(slot, BUTTONS[i]) }
+            let left = raylib.Vector2 { x: window.gamepad_axis(slot, .LeftX), y: window.gamepad_axis(slot, .LeftY) }
+            let right = raylib.Vector2 { x: window.gamepad_axis(slot, .RightX), y: window.gamepad_axis(slot, .RightY) }
+            let lt = window.gamepad_axis(slot, .LeftTrigger)
+            let rt = window.gamepad_axis(slot, .RightTrigger)
+            let active = window.touch_point(0) is .Some(_)
+            let point = window.touch_position()
+            let delta = window.gesture_drag_vector()
+            let now = window.elapsed_time()
+            if window.gesture() is .Some(gesture) {
+                status = label(gesture)
+                until = now + 0.6
+            } else if now >= until { status = "Idle" }
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(INK)
+            frame.draw_text("Gamepad lab", 32, 22, 36, raylib.WHITE)?
+            frame.draw_text("Slot", 584, 30, 20, FAINT)?
+            for i in 0i32..raylib.GAMEPAD_SLOTS {
+                let x = 678 + i * 56
+                frame.draw_circle_at(x, 40, 19.0, if i == slot { MINT } else { PANEL })
+                frame.draw_text("${i + 1}", x - 5, 30, 20, if i == slot { INK } else { FAINT })?
+            }
+            frame.draw_rectangle_at(32, 80, 456, 360, PANEL)
+            frame.draw_circle_at(60, 106, 6.0, if mapped { MINT } else { PEACH })
+            frame.with_clip(raylib.ClipRect { x: 78, y: 86, width: 390, height: 40 }) { title =>
+                title.draw_text(name, 78, 96, 20, raylib.WHITE)?
+            }?
+            pad(frame, down, left, right, lt, rt)?
+            frame.draw_rectangle_at(512, 80, 352, 360, PANEL)
+            frame.draw_text("Gesture", 530, 96, 20, FAINT)?
+            frame.draw_text(status, 704, 96, 20, PEACH)?
+            frame.with_clip(raylib.ClipRect { x: 512, y: 132, width: 352, height: 256 }) { area =>
+                trace(area, point, delta, active)
+            }
+            frame.draw_text("X   ${point.x.to_i32()}", 530, 402, 20, raylib.WHITE)?
+            frame.draw_text("Y   ${point.y.to_i32()}", 704, 402, 20, raylib.WHITE)?
+            frame.draw_text("1 - 4   Select slot", 32, 482, 20, MINT)?
+            frame.draw_text("Mouse   Tap, hold, drag or swipe", 308, 482, 20, PEACH)?
+            frame.draw_text("Esc   Exit", 758, 482, 20, raylib.WHITE)?
+        }
+    }
+}

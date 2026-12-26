@@ -1,0 +1,37 @@
+namespace raylib
+
+test "zero framebuffer width cannot request fullscreen" {
+    let result = try check_framebuffer_size(0, 480)
+    assert result is .Err(.InvalidSize)
+}
+
+test "a negative framebuffer height is invalid" {
+    let result = try check_framebuffer_size(640, -1)
+    assert result is .Err(.InvalidSize)
+}
+
+test "the last complete RGBA pixel below the signed byte limit fits" {
+    check_framebuffer_size(1, 536870911)?
+}
+
+test "a signed byte count overflow is rejected before allocation" {
+    let result = try check_framebuffer_size(32768, 16384)
+    assert result is .Err(.TooLarge)
+}
+
+test "multiplying the largest dimensions does not overflow validation" {
+    let result = try check_framebuffer_size(2147483647, 2147483647)
+    assert result is .Err(.TooLarge)
+}
+
+test "the framebuffer retains a working directory error" {
+    assert framebuffer_error(10, 2) == Framebuffer.OpenError.WorkingDirectory(std.os.Errno { code: 2 })
+}
+
+test "a desktop build cannot open a memory framebuffer" {
+    assert framebuffer_error(13, 0) == Framebuffer.OpenError.BackendUnavailable
+}
+
+test "a software renderer allocation failure has its own error" {
+    assert framebuffer_error(14, 0) == Framebuffer.OpenError.Allocation
+}

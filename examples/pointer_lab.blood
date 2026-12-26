@@ -1,0 +1,119 @@
+namespace examples.pointer_lab
+
+const INK: raylib.Color = raylib.Color { r: 18, g: 25, b: 42 }
+const GRID: raylib.Color = raylib.Color { r: 45, g: 60, b: 84 }
+const MINT: raylib.Color = raylib.Color { r: 85, g: 226, b: 192 }
+
+/// Uses the current layout for printable shortcuts and a fallback when no name is available.
+priv fn label(window: raylib.Window, key: raylib.Key, fallback: str) -> str
+    needs { raylib.Input, raylib.Diagnostics } fails { raylib.GlfwError, std.Malformed } {
+    match window.key_name(key)? {
+        .Some(name) => name,
+        .None => fallback.clone(),
+    }
+}
+
+/// Centers the physical or virtual pointer, keeping the example usable when warping is unavailable.
+priv fn center(mut window: raylib.Window) -> str needs { raylib.WindowHost, raylib.Input, raylib.Diagnostics } {
+    try {
+        window.set_mouse_position(448, 240)?
+        "Centered"
+    } catch {
+        raylib.Window.MousePositionError.Unsupported => "Wayland cannot move a free pointer. Try lock mode.",
+        raylib.Window.MousePositionError.NotFocused => "Focus the window first.",
+        raylib.Window.MousePositionError.OutOfRange => "Position outside the X11 range.",
+        raylib.Window.MousePositionError.Glfw(_) => "The platform rejected the move.",
+    }
+}
+
+/// Draws a grid whose cells correspond to the transformed mouse coordinates.
+priv fn grid(frame: raylib.Frame, step: f32) needs { raylib.Graphics } {
+    let x = 32.0f32
+    while x <= 864.0 {
+        frame.draw_rectangle(raylib.Rectangle { x, y: 80.0, width: 1.0, height: 321.0 }, GRID)
+        x += step
+    }
+    let y = 80.0f32
+    while y <= 400.0 {
+        frame.draw_rectangle(raylib.Rectangle { x: 32.0, y, width: 833.0, height: 1.0 }, GRID)
+        y += step
+    }
+}
+
+/// Highlights the current grid cell. Scroll to change its size or lock the pointer for relative motion.
+pub fn main() fails {
+    raylib.Window.OpenError, std.Malformed, raylib.Frame.TextError, raylib.Frame.ScreenshotError,
+    raylib.GlfwError, raylib.Window.InvalidMouseScale, std.Overflow
+} {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • pointer lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        window.set_mouse_cursor(.Crosshair)?
+        window.set_mouse_offset(-32, -80)
+        let step = 32.0f32
+        let locked = false
+        let status = "Move the pointer across the grid."
+        while !window.should_close() {
+            let wheel = window.mouse_wheel_move()
+            if wheel != 0.0 {
+                let factor = if wheel > 0.0 { 2.0f32 } else { 0.5f32 }
+                step = std.num.clamp(step * factor, 16.0, 64.0)
+            }
+            window.set_mouse_scale(1.0 / step, 1.0 / step)?
+            if window.is_key_pressed(.H) {
+                if window.is_cursor_hidden() { window.show_cursor()? } else { window.hide_cursor()? }
+                locked = false
+                status = "Visibility changed."
+            }
+            if window.is_key_pressed(.L) {
+                if locked {
+                    window.enable_cursor()?
+                    locked = false
+                    status = "Released."
+                } else {
+                    locked = try {
+                        window.disable_cursor()?
+                        true
+                    } catch {
+                        raylib.GlfwError.FeatureUnavailable => false,
+                        _ => ?,
+                    }
+                    status = if locked { "Move beyond the grid. Press the lock key again to release." }
+                             else { "Pointer lock is unavailable." }
+                }
+            }
+            if window.is_key_pressed(.C) { status = center(mut window) }
+            let position = window.mouse_position()
+            let column = window.mouse_x()?
+            let row = window.mouse_y()?
+            let inside = position.x >= 0.0 && position.y >= 0.0 && position.x * step < 832.0 && position.y * step < 320.0
+            let cell = if inside { "CELL   $column  /  $row" } else { "OUTSIDE" }
+            let mode = if locked { "LOCKED" } else if window.is_cursor_hidden() { "HIDDEN" } else { "FREE" }
+            let fps = window.fps()
+            let hide = label(window, .H, "H")?
+            let lock = label(window, .L, "L")?
+            let move_key = label(window, .C, "C")?
+
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(INK)
+            grid(frame, step)
+            if inside {
+                frame.draw_rectangle(raylib.Rectangle {
+                    x: 33.0 + column.to_f32() * step, y: 81.0 + row.to_f32() * step,
+                    width: step - 1.0, height: step - 1.0
+                }, MINT)
+            }
+            frame.draw_text("Pointer lab", 32, 22, 36, raylib.WHITE)?
+            frame.draw_text(cell, 360, 30, 20, MINT)?
+            frame.draw_text(mode, 620, 30, 20, raylib.SKYBLUE)?
+            frame.draw_text("$fps FPS", 758, 30, 20, raylib.LIGHTGRAY)?
+            frame.draw_text(status, 32, 426, 20, raylib.LIGHTGRAY)?
+            frame.draw_text("Wheel   Cell size", 32, 486, 20, raylib.SKYBLUE)?
+            frame.draw_text("$hide   Hide / show", 280, 486, 20, raylib.WHITE)?
+            frame.draw_text("$lock   Lock / release", 486, 486, 20, raylib.SKYBLUE)?
+            frame.draw_text("$move_key   Center", 756, 486, 20, raylib.WHITE)?
+        }
+    }
+}

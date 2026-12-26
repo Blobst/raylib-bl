@@ -1,0 +1,14 @@
+--- a/src/rtextures.c
++++ b/src/rtextures.c
+@@ -5786,8 +5786,9 @@
+     const unsigned int e = (x & 0x7c00) >> 10; // Exponent
+     const unsigned int m = (x & 0x03ff) << 13; // Mantissa
+     uni.fm = (float)m;
+-    const unsigned int v = uni.ui >> 23; // Evil log2 bit hack to count leading zeros in denormalized format
+-    uni.ui = (x & 0x8000) << 16 | (e != 0)*((e + 112) << 23 | m) | ((e == 0)&(m != 0))*((v - 37) << 23 | ((m << (150 - v)) & 0x007fe000)); // sign : normalized : denormalized
++    // raylib-bl: Avoid shifting zero by 150 and shifting a signed bit into the sign position.
++    const unsigned int v = (m != 0)? uni.ui >> 23 : 150;
++    uni.ui = (x & 0x8000u) << 16 | (e != 0)*((e + 112) << 23 | m) | ((e == 0)&(m != 0))*((v - 37) << 23 | ((m << (150 - v)) & 0x007fe000)); // sign : normalized : denormalized
+ 
+     result = uni.fm;
+ 

@@ -1,0 +1,60 @@
+namespace raylib
+
+priv const PATCH_SIZE: Size = Size { width: 32, height: 20 }
+priv const PATCH_AREA: ClipRect = ClipRect { x: 3, y: 2, width: 15, height: 10 }
+priv const PANEL_DEST: Rectangle = Rectangle { x: 7.0, y: 5.0, width: 130.0, height: 72.0 }
+
+test "an inverted attachment reverses a cropped region about the texture height" {
+    let area = Rectangle { x: 2.25, y: 3.5, width: -8.0, height: 6.25 }
+    let actual = sprite_source(area, 18, true)
+    assert actual.x == 2.25 && actual.y == 8.25 && actual.width == -8.0 && actual.height == -6.25
+}
+
+test "an explicit vertical flip cancels render texture inversion" {
+    let area = Rectangle { x: 2.0, y: 4.0, width: 6.0, height: -3.0 }
+    let actual = sprite_source(area, 11, true)
+    assert actual.y == 4.0 && actual.height == 3.0
+}
+
+test "an uploaded texture keeps negative source dimensions" {
+    let area = Rectangle { x: 2.0, y: 5.0, width: -4.0, height: -8.0 }
+    let actual = sprite_source(area, 17, false)
+    assert actual.y == 5.0 && actual.width == -4.0 && actual.height == -8.0
+}
+
+test "a nine patch preserves four distinct borders on a render attachment" {
+    let patch = Patch { source: PATCH_AREA, top: 1, left: 2, bottom: 3, right: 4 }
+    let raw = native_patch(PATCH_SIZE, true, patch, PANEL_DEST)?
+    assert raw.left == 2 && raw.top == 1 && raw.right == 4 && raw.bottom == 3
+    assert raw.source.y == 8.0 && raw.source.height == -10.0 && raw.layout == 0
+}
+
+test "a patch requires space between the fixed borders" {
+    let patch = Patch { source: PATCH_AREA, left: 13, right: 2 }
+    let result = try native_patch(PATCH_SIZE, false, patch, PANEL_DEST)
+    assert result is .Err(.InvalidPatch)
+}
+
+test "an oversized patch border cannot overflow the center calculation" {
+    let patch = Patch { source: PATCH_AREA, top: 2147483647, bottom: 1 }
+    let result = try native_patch(PATCH_SIZE, false, patch, PANEL_DEST)
+    assert result is .Err(.InvalidPatch)
+}
+
+test "a vertical patch only accepts top and bottom borders" {
+    let patch = Patch { source: PATCH_AREA, left: 1, layout: .Vertical }
+    let result = try native_patch(PATCH_SIZE, false, patch, PANEL_DEST)
+    assert result is .Err(.InvalidPatch)
+}
+
+test "a subpixel horizontal patch cannot trigger zero border division" {
+    let patch = Patch { source: PATCH_AREA, layout: .Horizontal }
+    let result = try native_patch(PATCH_SIZE, false, patch, Rectangle { width: 0.75, ..PANEL_DEST })
+    assert result is .Err(.InvalidSize)
+}
+
+test "a patch rejects an unrepresentable native destination height" {
+    let patch = Patch { source: PATCH_AREA }
+    let result = try native_patch(PATCH_SIZE, false, patch, Rectangle { height: 2147483648.0, ..PANEL_DEST })
+    assert result is .Err(.InvalidSize)
+}

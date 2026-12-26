@@ -1,0 +1,30 @@
+namespace raylib
+
+test "a render target must have at least one row" {
+    let result = try target_format(16, 0, .Rgba8)
+    assert result is .Err(.InvalidSize)
+}
+
+test "render targets share the CPU image axis limit" {
+    let result = try target_format(16385, 2, .Rgba8)
+    assert result is .Err(.TooLarge)
+}
+
+test "a narrow target may reach both the axis and total pixel limits" {
+    assert target_format(1024, 16384, .Rgba8)? == 7
+}
+
+test "the attachment pixel limit is independent of the side lengths" {
+    let result = try target_format(4097, 4096, .Rgb565)
+    assert result is .Err(.TooLarge)
+}
+
+test "a compressed texture cannot be a render attachment" {
+    let result = try target_format(16, 16, .Dxt1Rgba)
+    assert result is .Err(.UnsupportedFormat)
+}
+
+test "even a single half float is not a writable image format" {
+    let result = try target_format(1, 1, .R16)
+    assert result is .Err(.UnsupportedFormat)
+}

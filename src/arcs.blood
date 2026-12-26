@@ -1,0 +1,137 @@
+namespace raylib
+
+@derive(Copy)
+pub struct Arc {
+    pub start_angle: f32 = 0.0
+    pub end_angle: f32 = 360.0
+    pub segments: u16 = 0
+}
+
+/// Keeps automatic subdivision except where the native formula or a thick border would be singular.
+priv fn subdivisions(radius: f32, requested: u16, sweep: f32) -> i32 {
+    let count = requested.to_i32()
+    // raylib 6.2 computes acos(2*(1 - 0.5/r)^2 - 1), then divides by the result.
+    if count.to_f32() * 90.0 >= sweep { return count }
+    if radius >= 16777216.0 { return 36 }
+    // A half-turn step also makes the apothem vanish in thick sector and ring outlines.
+    if radius <= 0.25 || (radius <= 1.0 && sweep >= 180.0) { return if sweep <= 360.0 { 4 } else { 8 } }
+    count
+}
+
+/// Keeps non-finite dimensions out of the native corner radius calculation.
+priv fn valid_corners(rect: Rectangle, roundness: f32) -> bool {
+    rect.width.is_finite() && rect.height.is_finite() && roundness.is_finite()
+}
+
+/// Selects the segment count per corner using the same clamped corner radius as raylib.
+priv fn corner_segments(rect: Rectangle, roundness: f32, segments: u16) -> i32 {
+    let radius = std.num.min(rect.width, rect.height) * std.num.min(roundness, 1.0) * 0.5
+    subdivisions(radius, segments, 90.0)
+}
+
+/// Fills a rectangle with rounded corners. Roundness runs from 0 (square) to 1 (radius
+/// half the shorter side). Zero segments requests automatic subdivision per corner.
+pub fn Frame.draw_rounded_rectangle(frame: Frame, rect: Rectangle, roundness: f32, segments: u16, color: Color)
+    needs { Graphics } {
+    if !valid_corners(rect, roundness) { return }
+    Graphics.rounded_rectangle(rect, roundness, corner_segments(rect, roundness, segments), color)
+}
+
+/// Tests the range of a coordinate before the native square-corner fallback truncates it.
+priv fn fits_coordinate(value: f32) -> bool {
+    value >= -2147483648.0 && value < 2147483648.0
+}
+
+/// Outlines a rounded rectangle with thin lines. Zero segments selects automatic subdivision.
+/// For nonpositive roundness, raylib truncates the rectangle to integers. An unrepresentable
+/// square-corner rectangle or non-finite roundness draws nothing.
+pub fn Frame.draw_rounded_rectangle_outline(frame: Frame, rect: Rectangle, roundness: f32, segments: u16, color: Color)
+    needs { Graphics } {
+    if !valid_corners(rect, roundness) { return }
+    if roundness <= 0.0 && (!fits_coordinate(rect.x) || !fits_coordinate(rect.y) ||
+                            !fits_coordinate(rect.width) || !fits_coordinate(rect.height)) { return }
+    Graphics.rounded_rectangle_outline(rect, roundness, corner_segments(rect, roundness, segments), color)
+}
+
+/// Outlines a rounded rectangle, inward for positive thickness and outward for negative.
+/// Zero segments requests automatic subdivision. Nonpositive roundness uses square corners.
+pub fn Frame.draw_thick_rounded_rectangle_outline(frame: Frame, rect: Rectangle, roundness: f32, segments: u16,
+                                                  thickness: f32, color: Color) needs { Graphics } {
+    if !valid_corners(rect, roundness) || !thickness.is_finite() { return }
+    Graphics.thick_rounded_rectangle_outline(rect, roundness, corner_segments(rect, roundness, segments), thickness, color)
+}
+
+/// Rejects empty or unrepresentable arcs before raylib divides the sweep into steps.
+priv fn arc_segments(arc: Arc, radius: f32) -> Option<i32> {
+    let sweep = (arc.end_angle - arc.start_angle).abs()
+    if !sweep.is_finite() || sweep <= 0.0 || !radius.is_finite() || radius <= 0.0 { return .None }
+    let start = std.num.min(arc.start_angle, arc.end_angle)
+    let span = if sweep >= 360.0 { (start + 360.0) - start } else { sweep }
+    if span < std.f32.MIN_POSITIVE * 65536.0 { return .None }
+    .Some(subdivisions(radius, arc.segments, span))
+}
+
+/// Fills a circular sector. Angles run clockwise in degrees from the positive x axis.
+/// Reversed endpoints swap, equal angles draw nothing and a full turn fills a disk.
+/// `Arc {}` selects a full turn. Too few segments for the sweep request automatic subdivision.
+pub fn Frame.draw_circle_sector(frame: Frame, center: Vector2, radius: f32, arc: Arc, color: Color) needs { Graphics } {
+    let .Some(count) = arc_segments(arc, radius) else { return }
+    Graphics.sector(center, radius, arc.start_angle, arc.end_angle, count, color)
+}
+
+/// Draws the arc and two radial edges with thin lines. Full turns omit the radial edges.
+/// Uses the same angles and segment selection as `draw_circle_sector`.
+pub fn Frame.draw_circle_sector_outline(frame: Frame, center: Vector2, radius: f32, arc: Arc, color: Color)
+    needs { Graphics } {
+    let .Some(count) = arc_segments(arc, radius) else { return }
+    Graphics.sector_outline(center, radius, arc.start_angle, arc.end_angle, count, color)
+}
+
+/// Draws a sector border inward for positive thickness and outward for negative.
+/// A sufficiently wide positive border fills the sector. Zero thickness draws nothing.
+pub fn Frame.draw_thick_circle_sector_outline(frame: Frame, center: Vector2, radius: f32, arc: Arc,
+                                             thickness: f32, color: Color) needs { Graphics } {
+    let .Some(count) = arc_segments(arc, radius) else { return }
+    if !thickness.is_finite() || thickness == 0.0 { return }
+    Graphics.thick_sector_outline(center, radius, arc.start_angle, arc.end_angle, count, thickness, color)
+}
+
+/// Selects the arc's subdivision from the larger radius even when the radii are reversed.
+priv fn ring_segments(arc: Arc, inner: f32, outer: f32) -> Option<i32> {
+    if !inner.is_finite() || !outer.is_finite() { return .None }
+    arc_segments(arc, std.num.max(inner, outer))
+}
+
+/// Fills the band between two radii over a clockwise arc in degrees. Radii may be reversed.
+/// A nonpositive smaller radius gives a sector. Use `Arc {}` for a complete ring.
+pub fn Frame.draw_ring(frame: Frame, center: Vector2, inner: f32, outer: f32, arc: Arc, color: Color)
+    needs { Graphics } {
+    let .Some(count) = ring_segments(arc, inner, outer) else { return }
+    Graphics.ring(center, inner, outer, arc.start_angle, arc.end_angle, count, color)
+}
+
+/// Outlines both arcs and the radial ends with thin lines. Full turns omit the radial edges.
+pub fn Frame.draw_ring_outline(frame: Frame, center: Vector2, inner: f32, outer: f32, arc: Arc, color: Color)
+    needs { Graphics } {
+    let .Some(count) = ring_segments(arc, inner, outer) else { return }
+    Graphics.ring_outline(center, inner, outer, arc.start_angle, arc.end_angle, count, color)
+}
+
+/// Limits the division used to locate the inner cap to a representable signed index.
+priv fn capped_segments(arc: Arc, count: i32) -> Option<i32> {
+    // raylib converts the inner cap angle (up to 180/pi degrees) divided by the step to int.
+    let steps = (arc.end_angle - arc.start_angle).abs() * 33554432.0
+    if steps < 1.0 { return .None }
+    .Some(if steps < count.to_f32() { steps.to_i32() } else { count })
+}
+
+/// Draws a ring border. Positive thickness grows into the band; negative grows away from it.
+/// Zero thickness draws nothing. Very narrow arcs use fewer subdivisions to keep the native
+/// cap indices within range. Spans below one safe step draw nothing.
+pub fn Frame.draw_thick_ring_outline(frame: Frame, center: Vector2, inner: f32, outer: f32, arc: Arc,
+                                      thickness: f32, color: Color) needs { Graphics } {
+    let .Some(count) = ring_segments(arc, inner, outer) else { return }
+    if !thickness.is_finite() || thickness == 0.0 { return }
+    let .Some(safe) = capped_segments(arc, count) else { return }
+    Graphics.thick_ring_outline(center, inner, outer, arc.start_angle, arc.end_angle, safe, thickness, color)
+}

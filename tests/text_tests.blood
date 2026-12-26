@@ -1,0 +1,117 @@
+namespace raylib
+
+test "glyph lookup returns the actual codepoint and asymmetric rectangle" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        let g = atlas.glyph(66)?
+        assert g.index == 1 && g.codepoint == 66
+        assert g.source.x == 7.0 && g.source.y == 1.0 && g.source.width == 1.0 && g.source.height == 2.0
+    }
+}
+
+test "a missing character falls back to question mark even if it is not first" {
+    provide { Images } {
+        let atlas = test_atlas(62)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.glyph(1000)?.codepoint == 63
+    }
+}
+
+test "without a question mark the first glyph is used" {
+    provide { Images } {
+        let atlas = test_atlas(97)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.glyph(1114111)?.codepoint == 97
+    }
+}
+
+test "a bitmap glyph advances by its width" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.glyph(65)?.advance == 5
+    }
+}
+
+test "spacing belongs to the measured line not the most populated line" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        let size = atlas.measure("A\nBB", TextStyle { size: 4.0, spacing: 3.0 })?
+        assert size.x == 10.0
+    }
+}
+
+test "UTF-8 and scalar measurement agree for multibyte labels" {
+    provide { Images } {
+        let atlas = test_atlas(233)?
+        defer FontAtlas.close(move atlas)
+        let style = TextStyle { size: 3.0, spacing: 0.25 }
+        let scalar = atlas.measure_codepoints([233, 234], style)?
+        assert scalar.x == 9.25 && scalar.x == atlas.measure("éê", style)?.x
+    }
+}
+
+test "an empty codepoint slice has no height" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.measure_codepoints([], TextStyle { size: 13.0 })?.y == 0.0
+    }
+}
+
+test "blank lines add height but not letter spacing" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        let size = atlas.measure("\n\n", TextStyle { size: 9.0, spacing: 3.0, line_spacing: 7 })?
+        assert size.x == 0.0 && size.y == 41.0
+    }
+}
+
+test "codepoint line spacing is scoped to one call" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        assert atlas.measure_codepoints([10], TextStyle { size: 10.0, line_spacing: 12 })?.y == 32.0
+        let image = atlas.text_image("A\nA", 0, WHITE)?
+        defer Image.close(move image)
+        assert image.size().height == 6
+    }
+}
+
+test "rasterized second line starts at baked height plus two" {
+    provide { Images } {
+        let atlas = test_atlas(65)?
+        defer FontAtlas.close(move atlas)
+        let image = atlas.text_image("A\nB", 0, WHITE)?
+        defer Image.close(move image)
+        assert image.pixel(0, 4)? == GOLD
+    }
+}
+
+test "a nonfinite letter gap cannot enter the layout" {
+    let result = try text_style(TextStyle { size: 12.0, spacing: std.f32.NAN })
+    assert result is .Err(.InvalidSpacing)
+}
+
+test "negative vertical spacing is rejected" {
+    let result = try text_style(TextStyle { size: 12.0, line_spacing: -1 })
+    assert result is .Err(.InvalidSpacing)
+}
+
+test "a label cannot have zero height" {
+    let result = try text_style(TextStyle { size: 0.0 })
+    assert result is .Err(.InvalidSize)
+}
+
+test "a sequence ending in a surrogate is not drawn as a partial label" {
+    let result = try text_points([65, 57343])
+    assert result is .Err(.InvalidCodepoint)
+}
+
+test "a single scalar above Unicode fails" {
+    let result = try font_scalar(1114112)
+    assert result is .Err(.InvalidCodepoint)
+}

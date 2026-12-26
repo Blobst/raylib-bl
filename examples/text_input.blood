@@ -1,0 +1,91 @@
+namespace examples.text_input
+
+const INK: raylib.Color = raylib.Color { r: 23, g: 36, b: 60 }
+const TEAL: raylib.Color = raylib.Color { r: 0, g: 124, b: 112 }
+const PAPER: raylib.Color = raylib.Color { r: 242, g: 244, b: 240 }
+const LIMIT: u64 = 18
+
+struct Entry {
+    text: std.text.Builder
+    count: u64 = 0
+    submitted: str = ""
+}
+
+/// Removes one complete Unicode scalar even when its UTF-8 encoding spans several bytes.
+priv fn erase(mut entry: Entry) {
+    if entry.text.is_empty() { return }
+    let end = entry.text.floor_char_boundary(entry.text.len() - 1)
+    entry.text.truncate(end)
+    entry.count -= 1
+}
+
+/// Drains both independent queues, applying this poll's characters before editing commands.
+priv fn read_entry(mut window: raylib.Window, mut entry: Entry)
+    needs { raylib.Input } fails { raylib.Window.InvalidCodepoint } {
+    while true {
+        let .Some(c) = window.next_char()? else { break }
+        if entry.count < LIMIT {
+            entry.text.push_char(c)
+            entry.count += 1
+        }
+    }
+    while true {
+        let .Some(press) = window.next_key_press() else { break }
+        match press {
+            .Known(.Backspace) => erase(mut entry),
+            .Known(.Escape) => {
+                entry.text.clear()
+                entry.count = 0
+            }
+            .Known(.Enter) | .Known(.KeypadEnter) => {
+                if !entry.text.is_empty() {
+                    entry.submitted = entry.text.to_str()
+                    entry.text.clear()
+                    entry.count = 0
+                }
+            }
+            _ => (),
+        }
+    }
+    if window.is_key_pressed_repeat(.Backspace) { erase(mut entry) }
+}
+
+/// Edits a display name, submits it with Enter and reserves Escape for clearing the field.
+pub fn main() fails {
+    raylib.Window.OpenError, raylib.Window.InvalidCodepoint, std.Malformed,
+    raylib.Frame.TextError, raylib.Frame.ScreenshotError
+} {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(800, 450, "raylib • text input")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        window.set_exit_key(.Some(.F10))
+        let entry = Entry { text: std.text.Builder.new() }
+
+        while !window.should_close() {
+            read_entry(mut window, mut entry)?
+            let size = window.screen_size()
+            let x = (size.width - 640) / 2
+            let y = (size.height - 300) / 2
+            let focused = window.is_focused()
+            let accent = if focused { TEAL } else { raylib.GRAY }
+            let field = raylib.Rectangle { x: x.to_f32(), y: (y + 64).to_f32(), width: 640.0, height: 76.0 }
+            let display = entry.text.to_str()
+            if focused && (window.elapsed_time() * 2.0).to_u64() % 2 == 0 { display.push("_") }
+
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(PAPER)
+            frame.draw_text("Display name", x, y, 36, INK)?
+            frame.draw_text("${entry.count} / $LIMIT", x + 552, y + 10, 20, accent)?
+            frame.draw_rectangle(field, raylib.WHITE)
+            frame.draw_rectangle_outline(field, 3.0, accent)
+            frame.draw_text(display, x + 20, y + 87, 30, INK)?
+            frame.draw_text("Enter   Submit       Esc   Clear       F10   Quit", x, y + 162, 20, raylib.DARKGRAY)?
+            if entry.submitted.len() > 0 {
+                frame.draw_text("LAST SUBMISSION", x, y + 230, 16, TEAL)?
+                frame.draw_text(entry.submitted, x, y + 258, 30, INK)?
+            }
+        }
+    }
+}

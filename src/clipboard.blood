@@ -1,0 +1,73 @@
+namespace raylib
+
+@repr(C) @derive(Copy)
+priv struct ClipboardData { data: u64 = 0, length: u64 = 0 }
+
+@derive(Copy, Eq)
+pub enum Clipboard.Error {
+    Unsupported, NotFocused, Timeout, Transfer, TooLarge, Allocation, Glfw(GlfwError), Unknown(i32)
+}
+
+/// Distinguishes a missing representation from a stalled, oversized or failed transfer.
+priv fn clipboard_available(code: i32) -> bool fails { Clipboard.Error } {
+    match code {
+        0 => true,
+        -13 => false,
+        -1 => fail .Unsupported,
+        -7 => fail .Allocation,
+        -9 => fail .NotFocused,
+        -10 => fail .Timeout,
+        -11 => fail .Transfer,
+        -12 => fail .TooLarge,
+        n => {
+            if n > 0 && glfw_error(n) is .Some(error) { fail .Glfw(error) }
+            fail .Unknown(n)
+        },
+    }
+}
+
+/// Converts bounded native selection storage into an independent Blood buffer.
+priv fn selection_bytes(png: bool) -> Option<Vec<u8>> needs { Clipboard } fails { Clipboard.Error } {
+    let data = ClipboardData {}
+    if !clipboard_available(Clipboard.read(png, mut data))? { return .None }
+    let bytes = Vec.filled(data.length, 0u8)
+    Clipboard.take(data, mut bytes)
+    .Some(move bytes)
+}
+
+/// Offers a copied UTF-8 string with no embedded NUL. X11 writes are limited to 262,080 bytes;
+/// Wayland needs keyboard focus and a seat serial and accepts up to 16 MiB. Keep polling
+/// to serve other applications. Persistence after close depends on a clipboard manager.
+pub fn Window.set_clipboard_text(window: Window, text: str)
+    needs { WindowHost, Clipboard, Diagnostics } fails { Clipboard.Error, std.Malformed } {
+    if text.len() > 16777216 { fail .TooLarge }
+    provide { std.mem.Arena } {
+        let value = std.ffi.CStr.from_str(text)?
+        if !clipboard_available(Clipboard.write(value))? { fail .Transfer }
+    }
+}
+
+/// Reads owned UTF-8 text, including the empty string. None means no UTF-8 offer.
+/// Wayland requires keyboard focus. The transfer waits up to one second for the owner,
+/// accepts up to 16 MiB and reports invalid UTF-8 with `std.Malformed`.
+pub fn Window.clipboard_text(window: Window) -> Option<str>
+    needs { WindowHost, Clipboard, Diagnostics } fails { Clipboard.Error, std.Malformed } {
+    let .Some(bytes) = selection_bytes(false)? else { return .None }
+    .Some(std.text.from_utf8(bytes)?)
+}
+
+/// Validates the advertised PNG signature before dispatching to the multi-format decoder.
+priv fn clipboard_png(bytes: [u8]) -> Image needs { Images } fails { Image.Error } {
+    if bytes.len() < 8 || bytes[0] != 137 || bytes[1] != 80 || bytes[2] != 78 || bytes[3] != 71 ||
+       bytes[4] != 13 || bytes[5] != 10 || bytes[6] != 26 || bytes[7] != 10 { fail .Decode }
+    Image.decode(bytes)?
+}
+
+/// Decodes a trusted image/png clipboard offer into an independently owned image.
+/// A missing PNG is None. The text transfer timeout, focus and 16 MiB limits apply.
+/// Decoding can fail as in `Image.decode`. Close each returned image with `Image.close`.
+pub fn Window.clipboard_image(window: Window) -> Option<Image>
+    needs { WindowHost, Clipboard, Images, Diagnostics } fails { Clipboard.Error, Image.Error } {
+    let .Some(bytes) = selection_bytes(true)? else { return .None }
+    .Some(clipboard_png(bytes)?)
+}

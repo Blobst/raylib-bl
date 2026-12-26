@@ -1,0 +1,39 @@
+namespace raylib
+
+test "an empty gesture filter hides every result" {
+    assert gesture_mask([]) == 0
+}
+
+test "duplicate taps do not carry into the double tap bit" {
+    assert gesture_mask([.Tap, .Tap, .Drag]) == 9
+}
+
+test "single pointer gestures occupy raylib's low byte" {
+    assert gesture_mask([.Tap, .DoubleTap, .Hold, .Drag, .SwipeRight, .SwipeLeft, .SwipeUp, .SwipeDown]) == 255
+}
+
+test "pinch gestures do not truncate to the low byte" {
+    assert gesture_mask([.PinchIn, .PinchOut]) == 768
+}
+
+test "swipes map to right left up and down in order" {
+    assert detected_gesture(16) == .Some(.SwipeRight)
+    assert detected_gesture(32) == .Some(.SwipeLeft)
+    assert detected_gesture(64) == .Some(.SwipeUp)
+    assert detected_gesture(128) == .Some(.SwipeDown)
+}
+
+test "each gesture can be used as its own detection filter" {
+    let bit = 1i32
+    while bit <= 512 {
+        if detected_gesture(bit) is .Some(gesture) { assert gesture_flag(gesture) == bit.to_u32() }
+        else { assert false }
+        bit = bit * 2
+    }
+}
+
+test "no event and composite values never become a single detected gesture" {
+    assert detected_gesture(0) is .None
+    assert detected_gesture(3) is .None
+    assert detected_gesture(1024) is .None
+}

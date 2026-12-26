@@ -1,0 +1,48 @@
+--- a/src/rtext.c
++++ b/src/rtext.c
+@@ -768,6 +768,7 @@
+                         if (glyphs[k].advanceX > 0) imSpace.data = RL_CALLOC(glyphs[k].advanceX*fontSize, 1);
+                         else glyphs[k].advanceX = 0;
+ 
++                        RL_FREE(glyphs[k].image.data);
+                         glyphs[k].image = imSpace;
+                     }
+ 
+@@ -775,7 +776,7 @@
+                     {
+                         // Aliased bitmap (black & white) font generation, avoiding anti-aliasing
+                         // NOTE: For optimum results, bitmap font should be generated at base pixel size
+-                        for (int p = 0; p < cpWidth*cpHeight; p++)
++                        for (int p = 0; p < glyphs[k].image.width*glyphs[k].image.height; p++)
+                         {
+                             if (((unsigned char *)glyphs[k].image.data)[p] < FONT_BITMAP_ALPHA_THRESHOLD)
+                                 ((unsigned char *)glyphs[k].image.data)[p] = 0;
+@@ -835,6 +836,9 @@
+         totalWidth += glyphs[i].image.width + 2*padding;
+     }
+ 
++    // Use the tallest actual glyph for row pitch, including SDF padding and accents.
++    for (int i = 0; i < glyphCount; i++)
++        if (glyphs[i].image.height > fontSize) fontSize = glyphs[i].image.height;
+     int paddedFontSize = fontSize + 2*padding;
+ 
+     // Estimate image atlas size from available data
+@@ -855,6 +859,9 @@
+         atlas.height = imageSize;  // Atlas bitmap height
+     }
+ 
++    while (atlas.height < paddedFontSize) atlas.height *= 2;
++    for (int i = 0; i < glyphCount; i++)
++        while (atlas.width < glyphs[i].image.width + 2*padding) atlas.width *= 2;
+     int atlasDataSize = atlas.width*atlas.height; // Save total size for bounds checking
+     atlas.data = (unsigned char *)RL_CALLOC(atlasDataSize, 1); // Create a bitmap to store characters (8 bpp)
+     atlas.format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE;
+@@ -872,7 +879,7 @@
+         for (int i = 0; i < glyphCount; i++)
+         {
+             // Check remaining space for glyph
+-            if (offsetX >= (atlas.width - glyphs[i].image.width - 2*padding))
++            if (offsetX > atlas.width - glyphs[i].image.width - padding)
+             {
+                 offsetX = padding;
+ 

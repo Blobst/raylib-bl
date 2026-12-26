@@ -1,0 +1,59 @@
+namespace benchmarks.splines
+
+priv const START: raylib.Vector2 = raylib.Vector2 { x: 12.25, y: 135.5 }
+priv const FIRST: raylib.Vector2 = raylib.Vector2 { x: 76.25, y: 87.75 }
+priv const SECOND: raylib.Vector2 = raylib.Vector2 { x: 142.5, y: 169.5 }
+priv const END: raylib.Vector2 = raylib.Vector2 { x: 182.5, y: 46.25 }
+
+/// Counts points with x >= y in a sweep of 256 parameter values.
+@inline(always)
+priv fn sweep(count: u64, curve: raylib.SplineSegment) -> u64 needs { raylib.SplineMath } {
+    let hits = 0u64
+    for i in 0..count {
+        let p = curve.point((i & 255).to_f32() / 256.0)
+        if p.x >= p.y { hits = hits.wrapping_add(1u64) }
+    }
+    hits
+}
+
+/// Moves a quadratic control point horizontally, testing the midpoint each time.
+priv fn quadratic_control(count: u64) -> u64 needs { raylib.SplineMath } {
+    let control = FIRST
+    let hits = 0u64
+    for i in 0..count {
+        control.x = (i & 255).to_f32()
+        let p = raylib.SplineSegment.QuadraticBezier(START, control, END).point(0.5)
+        if p.x >= p.y { hits = hits.wrapping_add(1u64) }
+    }
+    hits
+}
+
+/// Moves the first cubic control, keeping the second fixed and asymmetric.
+priv fn cubic_control(count: u64) -> u64 needs { raylib.SplineMath } {
+    let control = FIRST
+    let hits = 0u64
+    for i in 0..count {
+        control.x = (i & 255).to_f32()
+        let p = raylib.SplineSegment.CubicBezier(START, control, SECOND, END).point(0.5)
+        if p.x >= p.y { hits = hits.wrapping_add(1u64) }
+    }
+    hits
+}
+
+/// Measures all five public spline families without a graphics context.
+pub fn main() fails { std.sys.IoError } {
+    provide { raylib.SplineMath, std.sys.Host } {
+        let line = raylib.SplineSegment.Linear(START, END)
+        let basis = raylib.SplineSegment.Basis(START, FIRST, END, SECOND)
+        let catmull = raylib.SplineSegment.CatmullRom(START, FIRST, END, SECOND)
+        let quadratic = raylib.SplineSegment.QuadraticBezier(START, FIRST, END)
+        let cubic = raylib.SplineSegment.CubicBezier(START, FIRST, SECOND, END)
+        benchmarks.report("linear_t", benchmarks.measure { count => sweep(count, line) })?
+        benchmarks.report("basis_t", benchmarks.measure { count => sweep(count, basis) })?
+        benchmarks.report("catmull_rom_t", benchmarks.measure { count => sweep(count, catmull) })?
+        benchmarks.report("quadratic_t", benchmarks.measure { count => sweep(count, quadratic) })?
+        benchmarks.report("cubic_t", benchmarks.measure { count => sweep(count, cubic) })?
+        benchmarks.report("quadratic_control", benchmarks.measure { count => quadratic_control(count) })?
+        benchmarks.report("cubic_control", benchmarks.measure { count => cubic_control(count) })?
+    }
+}

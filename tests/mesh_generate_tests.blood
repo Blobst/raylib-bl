@@ -1,0 +1,189 @@
+namespace raylib
+
+priv const MESH_SIZE: Vector3 = Vector3 { x: 2.0, y: 4.0, z: 7.0 }
+
+/// Closes any successfully generated test grid before checking failures.
+priv fn check_grid(x: i32, z: i32) needs { Meshes } fails { Mesh.Error } {
+    let mesh = Mesh.plane(1.0, 2.0, x, z)?
+    Mesh.close(move mesh)
+}
+
+/// Closes any successfully generated test sphere before checking failures.
+priv fn check_globe(r: f32, u: i32, v: i32) needs { Meshes } fails { Mesh.Error } {
+    let mesh = Mesh.sphere(r, u, v)?
+    Mesh.close(move mesh)
+}
+
+/// Checks image generator failures without dropping an owned result.
+priv fn check_map(image: Image, cubic: bool) needs { Meshes, Images } fails { Mesh.Error } {
+    if cubic {
+        let mesh = Mesh.cubicmap(image, MESH_SIZE)?
+        Mesh.close(move mesh)
+    } else {
+        let mesh = Mesh.heightmap(image, MESH_SIZE)?
+        Mesh.close(move mesh)
+    }
+}
+
+test "subdivided mesh plane shares interior vertices" {
+    provide { Meshes } {
+        let mesh = Mesh.plane(3.0, 2.0, 3, 2)?
+        defer Mesh.close(move mesh)
+        assert mesh.vertex_count() == 12 && mesh.triangle_count() == 12 && mesh.is_indexed()
+    }
+}
+
+test "mesh plane refuses zero columns before division" {
+    provide { Meshes } {
+        let result = try check_grid(0, 1)
+        assert result is .Err(.InvalidSize)
+    }
+}
+
+test "mesh plane allows the last unsigned short index" {
+    provide { Meshes } {
+        let mesh = Mesh.plane(1.0, 1.0, 255, 255)?
+        defer Mesh.close(move mesh)
+        assert mesh.triangle(mesh.triangle_count() - 1).get()?.b == 65535
+    }
+}
+
+test "mesh plane rejects overflow before adding boundary vertices" {
+    provide { Meshes } {
+        let result = try check_grid(2147483647, 2147483647)
+        assert result is .Err(.TooLarge)
+    }
+}
+
+test "mesh cube extents use independent axes" {
+    provide { Meshes } {
+        let mesh = Mesh.cube(MESH_SIZE)?
+        defer Mesh.close(move mesh)
+        let box = mesh.bounds()
+        assert box.min.x == -1.0 && box.max.y == 2.0 && box.min.z == -3.5
+    }
+}
+
+test "mesh sphere reserves zero in one-based welding bins" {
+    provide { Meshes } {
+        let result = try check_globe(1.0, 255, 255)
+        assert result is .Err(.TooLarge)
+    }
+}
+
+test "mesh sphere rejects NaN radius" {
+    provide { Meshes } {
+        let result = try check_globe(std.f32.NAN, 5, 6)
+        assert result is .Err(.NonFinite)
+    }
+}
+
+test "mesh sphere rejects fewer than three slices" {
+    provide { Meshes } {
+        let result = try check_globe(1.0, 5, 2)
+        assert result is .Err(.InvalidSize)
+    }
+}
+
+test "mesh hemisphere face count does not depend on previous sphere generation" {
+    provide { Meshes } {
+        let first = Mesh.hemisphere(1.0, 5, 8)?
+        defer Mesh.close(move first)
+        let sphere = Mesh.sphere(1.0, 6, 8)?
+        Mesh.close(move sphere)
+        let second = Mesh.hemisphere(1.0, 5, 8)?
+        defer Mesh.close(move second)
+        assert first.triangle_count() == second.triangle_count()
+    }
+}
+
+test "mesh cylinder includes both caps" {
+    provide { Meshes } {
+        let mesh = Mesh.cylinder(1.5, 5.0, 9)?
+        defer Mesh.close(move mesh)
+        assert mesh.triangle_count() == 162
+    }
+}
+
+test "mesh cone reaches the requested height" {
+    provide { Meshes } {
+        let mesh = Mesh.cone(2.0, 7.0, 12)?
+        defer Mesh.close(move mesh)
+        assert (mesh.bounds().max.y - 7.0).abs() < 0.000001
+    }
+}
+
+test "mesh torus expands both subdivision dimensions" {
+    provide { Meshes } {
+        let mesh = Mesh.torus(0.4, 3.0, 5, 9)?
+        defer Mesh.close(move mesh)
+        assert mesh.vertex_count() == 270
+    }
+}
+
+test "mesh knot wraps its two parameter axes" {
+    provide { Meshes } {
+        let mesh = Mesh.knot(1.0, 2.0, 24, 7)?
+        defer Mesh.close(move mesh)
+        assert mesh.triangle_count() == 336
+    }
+}
+
+/// Returns the generated terrain after the source image has gone out of scope.
+priv fn red_terrain() -> Mesh needs { Meshes, Images } fails { Mesh.Error, Image.Error } {
+    let image = Image.solid(2, 2, Color { r: 255, g: 0, b: 0 })?
+    defer Image.close(move image)
+    Mesh.heightmap(image, Vector3 { x: 2.0, y: 3.0, z: 4.0 })?
+}
+
+test "heightmap retains independent mean RGB heights after image close" {
+    provide { Meshes, Images } {
+        let mesh = red_terrain()?
+        defer Mesh.close(move mesh)
+        assert mesh.bounds().max.y == 1.0
+    }
+}
+
+test "heightmap requires a cell on both axes" {
+    provide { Meshes, Images } {
+        let image = Image.solid(1, 4, WHITE)?
+        defer Image.close(move image)
+        let result = try check_map(image, false)
+        assert result is .Err(.InvalidSize)
+    }
+}
+
+test "cubicmap skips shared walls between adjacent white cells" {
+    provide { Meshes, Images } {
+        let image = Image.solid(2, 1, WHITE)?
+        defer Image.close(move image)
+        let mesh = Mesh.cubicmap(image, MESH_SIZE)?
+        defer Mesh.close(move mesh)
+        assert mesh.triangle_count() == 20
+    }
+}
+
+test "empty cubicmap cannot produce an unbounded vertex lookup" {
+    provide { Meshes, Images } {
+        let image = Image.solid(1, 1, BLANK)?
+        defer Image.close(move image)
+        let result = try check_map(image, true)
+        assert result is .Err(.InvalidTopology)
+    }
+}
+
+test "dense sphere welds only to already numbered representatives" {
+    provide { Meshes } {
+        let mesh = Mesh.sphere(1.0, 24, 250)?
+        defer Mesh.close(move mesh)
+        assert mesh.triangle_count() == 12000
+    }
+}
+
+test "dense hemisphere keeps small faces near the poles" {
+    provide { Meshes } {
+        let mesh = Mesh.hemisphere(1.0, 254, 256)?
+        defer Mesh.close(move mesh)
+        assert mesh.triangle_count() == 130048
+    }
+}

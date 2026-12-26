@@ -1,0 +1,126 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum PatchLayout { Nine, Vertical, Horizontal }
+
+@derive(Copy)
+pub struct Patch {
+    pub source: ClipRect
+    pub left: i32 = 0
+    pub top: i32 = 0
+    pub right: i32 = 0
+    pub bottom: i32 = 0
+    pub layout: PatchLayout = .Nine
+}
+
+@repr(C) @derive(Copy)
+priv struct NativePatch {
+    source: Rectangle
+    left: i32
+    top: i32
+    right: i32
+    bottom: i32
+    layout: i32
+}
+
+/// Returns the full texture rectangle, in top-left texel coordinates.
+pub fn Texture.bounds(texture: Texture) -> Rectangle {
+    Rectangle { x: 0.0, y: 0.0, width: texture.raw.width.to_f32(), height: texture.raw.height.to_f32() }
+}
+
+/// Maps a top-down sprite source to the bottom-up attachment. DrawTexturePro adds the
+/// absolute height to the starting row itself when the supplied height is negative.
+priv fn sprite_source(source: Rectangle, height: i32, inverted: bool) -> Rectangle {
+    if !inverted { return source }
+    Rectangle { x: source.x, y: height.to_f32() - source.y - source.height.abs(),
+                width: source.width, height: -source.height }
+}
+
+/// Draws the whole texture at integer coordinates. White tint keeps the original colors.
+pub fn Frame.draw_texture_at(frame: Frame, texture: Texture, x: i32, y: i32, tint: Color) needs { Graphics } {
+    if texture.inverted {
+        frame.draw_texture(texture, Vector2 { x: x.to_f32(), y: y.to_f32() }, tint)
+    } else { Graphics.texture_at(texture.raw, x, y, tint) }
+}
+
+/// Draws the whole texture with its top left at `position` and no scaling.
+pub fn Frame.draw_texture(frame: Frame, texture: Texture, position: Vector2, tint: Color) needs { Graphics } {
+    if texture.inverted { frame.draw_texture_region(texture, texture.bounds(), position, tint) }
+    else { Graphics.texture(texture.raw, position, tint) }
+}
+
+/// Draws the whole texture scaled uniformly and rotated clockwise in degrees around the top left.
+/// Nonpositive or non-finite scales draw nothing.
+pub fn Frame.draw_transformed_texture(frame: Frame, texture: Texture, position: Vector2,
+                                      rotation: f32, scale: f32, tint: Color) needs { Graphics } {
+    if scale <= 0.0 || !scale.is_finite() { return }
+    if texture.inverted {
+        let source = texture.bounds()
+        let dest = Rectangle { x: position.x, y: position.y, width: source.width * scale, height: source.height * scale }
+        frame.draw_sprite(texture, source, dest, Vector2 { x: 0.0, y: 0.0 }, rotation, tint)
+    } else { Graphics.transformed_texture(texture.raw, position, rotation, scale, tint) }
+}
+
+/// Draws part of a texture at its original size. A negative source width or height flips
+/// that axis within the same region. Coordinates beyond the texture follow its wrap mode.
+pub fn Frame.draw_texture_region(frame: Frame, texture: Texture, source: Rectangle, position: Vector2, tint: Color)
+    needs { Graphics } {
+    Graphics.texture_region(texture.raw, sprite_source(source, texture.raw.height, texture.inverted), position, tint)
+}
+
+/// Scales a top-left source rectangle to the absolute destination dimensions. The destination
+/// position locates `origin` in the frame. The origin is measured in destination pixels,
+/// rotation clockwise in degrees. Negative source dimensions flip the corresponding axes.
+pub fn Frame.draw_sprite(frame: Frame, texture: Texture, source: Rectangle, dest: Rectangle,
+                         origin: Vector2, rotation: f32, tint: Color) needs { Graphics } {
+    Graphics.sprite(texture.raw, sprite_source(source, texture.raw.height, texture.inverted), dest, origin, rotation, tint)
+}
+
+/// Converts a checked integer region to texel coordinates without rounding image dimensions.
+priv fn texel_rect(area: ClipRect) -> Rectangle {
+    Rectangle { x: area.x.to_f32(), y: area.y.to_f32(), width: area.width.to_f32(), height: area.height.to_f32() }
+}
+
+/// Validates a nonempty center and raylib's integer destination casts before patch submission.
+priv fn native_patch(size: Size, inverted: bool, patch: Patch, dest: Rectangle) -> NativePatch fails { Texture.Error } {
+    texture_region(size, patch.source)?
+    if patch.left < 0 || patch.top < 0 || patch.right < 0 || patch.bottom < 0 ||
+       patch.left >= patch.source.width - patch.right || patch.top >= patch.source.height - patch.bottom ||
+       (patch.layout == .Vertical && (patch.left != 0 || patch.right != 0)) ||
+       (patch.layout == .Horizontal && (patch.top != 0 || patch.bottom != 0)) { fail .InvalidPatch }
+    if !fits_coordinate(dest.width) || !fits_coordinate(dest.height) || dest.width < 1.0 || dest.height < 1.0 {
+        fail .InvalidSize
+    }
+    let layout: i32 = match patch.layout { .Nine => 0, .Vertical => 1, .Horizontal => 2 }
+    NativePatch { source: sprite_source(texel_rect(patch.source), size.height, inverted),
+                  left: patch.left, top: patch.top, right: patch.right, bottom: patch.bottom, layout }
+}
+
+/// Draws a stretchable panel with fixed borders around a nonempty center. Vertical strips
+/// keep the source width; horizontal strips keep its height. Leave unused borders zero.
+/// Both destination dimensions must truncate to positive i32 values. Rejects negative borders,
+/// out-of-bounds sources and missing centers. Uses `draw_sprite` rotation and origin conventions.
+pub fn Frame.draw_patch(frame: Frame, texture: Texture, patch: Patch, dest: Rectangle,
+                        origin: Vector2, rotation: f32, tint: Color) needs { Graphics } fails { Texture.Error } {
+    let info = native_patch(texture.size(), texture.inverted, patch, dest)?
+    Graphics.patch(texture.raw, info, dest, origin, rotation, tint)
+}
+
+/// Uses a borrowed texture region for raylib's textured shapes during the callback.
+/// The region must be nonempty and inside the texture. Nested calls restore the previous
+/// texture and rectangle even on failure. Untextured primitives such as lines are unaffected.
+pub fn Frame.with_shapes_texture(frame: Frame, texture: Texture, area: ClipRect, draw: |Frame| -> () fails E)
+    needs { Graphics } fails { Texture.Error, E } {
+    texture_region(texture.size(), area)?
+    let source = texel_rect(area)
+    if texture.inverted {
+        source.y = texture.raw.height.to_f32() - source.y
+        source.height = -source.height
+    }
+    let previous = NativeTexture {}
+    let previous_source = source
+    Graphics.shapes_texture(mut previous, mut previous_source)
+    Graphics.set_shapes_texture(texture.raw, source)
+    defer Graphics.set_shapes_texture(previous, previous_source)
+    draw(frame)?
+}

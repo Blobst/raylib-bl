@@ -1,0 +1,102 @@
+namespace raylib
+
+pub const GAMEPAD_SLOTS: i32 = 4
+
+@derive(Copy, Eq)
+pub enum GamepadButton {
+    DpadUp, DpadRight, DpadDown, DpadLeft
+    FaceUp, FaceRight, FaceDown, FaceLeft
+    LeftBumper, LeftTrigger, RightBumper, RightTrigger
+    Back, Guide, Start, LeftStick, RightStick
+}
+
+@derive(Copy, Eq)
+pub enum GamepadAxis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
+
+/// Maps button positions rather than controller-specific labels. FaceDown is A on Xbox.
+priv fn gamepad_button_code(button: GamepadButton) -> i32 {
+    match button {
+        .DpadUp => 1, .DpadRight => 2, .DpadDown => 3, .DpadLeft => 4,
+        .FaceUp => 5, .FaceRight => 6, .FaceDown => 7, .FaceLeft => 8,
+        .LeftBumper => 9, .LeftTrigger => 10, .RightBumper => 11, .RightTrigger => 12,
+        .Back => 13, .Guide => 14, .Start => 15, .LeftStick => 16, .RightStick => 17,
+    }
+}
+
+/// Decodes raylib's last held button. Zero and unknown codes mean no recognized button.
+priv fn gamepad_button(code: i32) -> Option<GamepadButton> {
+    match code {
+        1 => .Some(.DpadUp), 2 => .Some(.DpadRight), 3 => .Some(.DpadDown), 4 => .Some(.DpadLeft),
+        5 => .Some(.FaceUp), 6 => .Some(.FaceRight), 7 => .Some(.FaceDown), 8 => .Some(.FaceLeft),
+        9 => .Some(.LeftBumper), 10 => .Some(.LeftTrigger), 11 => .Some(.RightBumper), 12 => .Some(.RightTrigger),
+        13 => .Some(.Back), 14 => .Some(.Guide), 15 => .Some(.Start),
+        16 => .Some(.LeftStick), 17 => .Some(.RightStick), _ => .None,
+    }
+}
+
+/// Maps the six signed axes in GLFW's standard layout.
+priv fn gamepad_axis_code(axis: GamepadAxis) -> i32 {
+    match axis {
+        .LeftX => 0, .LeftY => 1, .RightX => 2, .RightY => 3,
+        .LeftTrigger => 4, .RightTrigger => 5,
+    }
+}
+
+/// Tests a zero-based joystick slot, including devices without a gamepad mapping.
+/// A disconnected slot or an index outside 0..GAMEPAD_SLOTS returns false.
+pub fn Window.is_gamepad_available(window: Window, slot: i32) -> bool needs { Input } {
+    Input.gamepad_available(slot)
+}
+
+/// Reports whether the connected device had a usable GLFW layout at the last poll.
+/// After installing a new mapping, finish a frame before testing the result.
+pub fn Window.is_gamepad_mapped(window: Window, slot: i32) -> bool needs { Input } {
+    Input.gamepad_mapped(slot)
+}
+
+/// Copies the joystick name as owned UTF-8. Absent and unnamed devices return None.
+/// Malformed native text fails with the first invalid byte offset.
+pub fn Window.gamepad_name(window: Window, slot: i32) -> Option<str> needs { Input } fails { std.Malformed } {
+    let bytes = [0u8; 128]
+    let length = Input.gamepad_name(slot, mut bytes)
+    decode_input_name(bytes, length)?
+}
+
+/// Tests for an up-to-down transition on this slot during the last poll.
+pub fn Window.is_gamepad_button_pressed(window: Window, slot: i32, button: GamepadButton) -> bool needs { Input } {
+    Input.gamepad_pressed(slot, gamepad_button_code(button))
+}
+
+/// Tests whether a button is held. Trigger buttons activate above 0.1 on their signed axis.
+pub fn Window.is_gamepad_button_down(window: Window, slot: i32, button: GamepadButton) -> bool needs { Input } {
+    Input.gamepad_down(slot, gamepad_button_code(button))
+}
+
+/// Tests for a down-to-up transition. A disconnect is not a button release.
+pub fn Window.is_gamepad_button_released(window: Window, slot: i32, button: GamepadButton) -> bool needs { Input } {
+    Input.gamepad_released(slot, gamepad_button_code(button))
+}
+
+/// Tests for a released button on a connected slot. Both up and down are false if absent.
+pub fn Window.is_gamepad_button_up(window: Window, slot: i32, button: GamepadButton) -> bool needs { Input } {
+    Input.gamepad_up(slot, gamepad_button_code(button))
+}
+
+/// Returns the last held button encountered while polling all slots, not a press queue.
+/// Repeated reads during a frame return the same result, including held triggers.
+pub fn Window.last_gamepad_button(window: Window) -> Option<GamepadButton> needs { Input } {
+    gamepad_button(Input.gamepad_button())
+}
+
+/// Returns the number of standard axes (six), or zero for an unavailable slot.
+/// This is not the hardware's physical axis count.
+pub fn Window.gamepad_axis_count(window: Window, slot: i32) -> i32 needs { Input } {
+    if !Input.gamepad_available(slot) { return 0 }
+    Input.gamepad_axis_count(slot)
+}
+
+/// Returns the signed axis in [-1, 1] without a dead zone. Positive Y points down.
+/// Missing devices, mappings and individual axes give zero for sticks and -1 for triggers.
+pub fn Window.gamepad_axis(window: Window, slot: i32, axis: GamepadAxis) -> f32 needs { Input } {
+    Input.gamepad_axis(slot, gamepad_axis_code(axis))
+}

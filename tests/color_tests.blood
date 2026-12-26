@@ -1,0 +1,149 @@
+namespace raylib
+
+test "maroon matches the raylib RGBA palette" {
+    assert MAROON == Color { r: 190, g: 33, b: 55, a: 255 }
+}
+
+test "blank uses transparent black" {
+    assert BLANK == Color { r: 0, g: 0, b: 0, a: 0 }
+}
+
+test "hex decoding treats the low byte as alpha" {
+    provide { ColorMath } {
+        assert Color.from_hex(0xdf417c16) == Color { r: 223, g: 65, b: 124, a: 22 }
+    }
+}
+
+test "hex encoding preserves a high red bit" {
+    provide { ColorMath } {
+        assert Color { r: 223, g: 65, b: 124, a: 22 }.to_hex() == 0xdf417c16
+    }
+}
+
+test "normalization returns all four channels in order" {
+    provide { ColorMath } {
+        let c = Color { r: 17, g: 99, b: 243, a: 43 }
+        let n = c.normalized()
+        assert n.r == 17.0 / 255.0 && n.g == 99.0 / 255.0
+        assert n.b == 243.0 / 255.0 && n.a == 43.0 / 255.0
+    }
+}
+
+test "HSV conversion returns degrees and drops alpha" {
+    provide { ColorMath } {
+        let hsv = Color { r: 60, g: 90, b: 120, a: 11 }.to_hsv()
+        assert hsv.hue == 210.0 && hsv.saturation == 0.5 && hsv.value == 120.0 / 255.0
+    }
+}
+
+test "native equality includes alpha" {
+    provide { ColorMath } { assert !BLACK.is_equal(BLANK) }
+}
+
+test "normalized RGBA truncates instead of rounding" {
+    provide { ColorMath } {
+        let rgba = NormalizedColor { r: 1.0, g: 0.5, b: 0.0, a: 0.25 }
+        assert Color.from_normalized(rgba)? == Color { r: 255, g: 127, b: 0, a: 63 }
+    }
+}
+
+test "out of range normalized alpha fails before conversion" {
+    provide { ColorMath } {
+        let result = try Color.from_normalized(NormalizedColor { r: 0.0, g: 0.5, b: 1.0, a: -0.01 })
+        assert result is .Err(.OutOfRange)
+    }
+}
+
+test "hue 360 converts to opaque red at full saturation and value" {
+    provide { ColorMath } {
+        let hsv = Hsv { hue: 360.0, saturation: 1.0, value: 1.0 }
+        assert Color.from_hsv(hsv)? == Color { r: 255, g: 0, b: 0 }
+    }
+}
+
+test "HSV distinguishes saturation from value" {
+    provide { ColorMath } {
+        let hsv = Hsv { hue: 30.0, saturation: 0.5, value: 0.8 }
+        assert Color.from_hsv(hsv)? == Color { r: 204, g: 153, b: 102 }
+    }
+}
+
+test "black has defined zero hue and saturation" {
+    provide { ColorMath } {
+        let hsv = BLACK.to_hsv()
+        assert hsv.hue == 0.0 && hsv.saturation == 0.0
+    }
+}
+
+test "invalid saturation cannot reach the native byte cast" {
+    provide { ColorMath } {
+        let result = try Color.from_hsv(Hsv { hue: 315.0, saturation: 1.01, value: 0.9 })
+        assert result is .Err(.OutOfRange)
+    }
+}
+
+test "nonfinite hue is rejected" {
+    provide { ColorMath } {
+        let result = try Color.from_hsv(Hsv { hue: std.f32.NAN, saturation: 0.7, value: 0.9 })
+        assert result is .Err(.NonFinite)
+    }
+}
+
+test "fade replaces an existing alpha instead of multiplying it" {
+    provide { ColorMath } {
+        assert BLANK.fade(0.5)? == Color { r: 0, g: 0, b: 0, a: 127 }
+    }
+}
+
+test "alpha replacement clamps negative values without changing RGB" {
+    provide { ColorMath } {
+        assert MAROON.with_alpha(-2.0)? == Color { r: 190, g: 33, b: 55, a: 0 }
+    }
+}
+
+test "tint scales alpha as well as RGB" {
+    provide { ColorMath } {
+        let src = Color { r: 131, g: 107, b: 211, a: 149 }
+        let tint = Color { r: 149, g: 211, b: 79, a: 231 }
+        assert src.tint(tint) == Color { r: 76, g: 88, b: 65, a: 134 }
+    }
+}
+
+test "brightness moves RGB toward white but preserves alpha" {
+    provide { ColorMath } {
+        let src = Color { r: 11, g: 122, b: 253, a: 177 }
+        assert src.brightness(0.5)? == Color { r: 133, g: 188, b: 254, a: 177 }
+    }
+}
+
+test "contrast clamps below minus one to mid gray" {
+    provide { ColorMath } {
+        assert BLANK.contrast(-2.0)? == Color { r: 127, g: 127, b: 127, a: 0 }
+    }
+}
+
+test "alpha blending tints the source and uses the destination alpha" {
+    provide { ColorMath } {
+        let dst = Color { r: 37, g: 173, b: 233, a: 209 }
+        let src = Color { r: 251, g: 107, b: 211, a: 127 }
+        let tint = Color { r: 149, g: 211, b: 79, a: 231 }
+        assert dst.alpha_blend(src, tint) == Color { r: 92, g: 130, b: 148, a: 230 }
+    }
+}
+
+test "interpolation applies the same fraction to alpha" {
+    provide { ColorMath } {
+        assert BLANK.lerp(MAROON, 0.25)? == Color { r: 47, g: 8, b: 13, a: 63 }
+    }
+}
+
+test "a finite interpolation factor above one selects the endpoint" {
+    provide { ColorMath } { assert RED.lerp(BLUE, std.f32.MAX)? == BLUE }
+}
+
+test "NaN factors cannot reach the native interpolation cast" {
+    provide { ColorMath } {
+        let result = try RED.lerp(BLUE, std.f32.NAN)
+        assert result is .Err(.NonFinite)
+    }
+}

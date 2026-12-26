@@ -1,0 +1,1081 @@
+namespace raylib
+
+pub extern service WindowHost {
+    /// Copies the title and returns the initialization status, with any native cause in `code`.
+    priv fn open(width: i32, height: i32, title: std.ffi.CStr, flags: u32, mut code: i32) -> i32 = "rlb_open_config";
+    /// Releases the native resources and resets state for a later open.
+    priv fn close() = "rlb_close";
+    /// Reads the process-wide window readiness flag.
+    priv fn ready() -> bool = "rlb_window_ready";
+    /// Reads the platform selected by the initialized GLFW instance.
+    priv fn backend() -> i32 = "rlb_window_backend";
+    /// Reads the cached close request, returning true if no window is ready.
+    priv fn should_close() -> bool = "WindowShouldClose";
+    /// Reads the logical screen width.
+    priv fn screen_width() -> i32 = "GetScreenWidth";
+    /// Reads the logical screen height.
+    priv fn screen_height() -> i32 = "GetScreenHeight";
+    /// Reads the current framebuffer or render width.
+    priv fn render_width() -> i32 = "GetRenderWidth";
+    /// Reads the current framebuffer or render height.
+    priv fn render_height() -> i32 = "GetRenderHeight";
+    /// Reads the fullscreen mode flag.
+    priv fn is_fullscreen() -> bool = "IsWindowFullscreen";
+    /// Reads the hidden window flag.
+    priv fn is_hidden() -> bool = "IsWindowHidden";
+    /// Reads the flag updated by GLFW's iconify callback.
+    priv fn is_minimized() -> bool = "IsWindowMinimized";
+    /// Reads the flag updated by GLFW's maximize callback.
+    priv fn is_maximized() -> bool = "IsWindowMaximized";
+    /// Reads the inverse of the unfocused flag.
+    priv fn is_focused() -> bool = "IsWindowFocused";
+    /// Reads the last poll's framebuffer resize flag.
+    priv fn was_resized() -> bool = "IsWindowResized";
+    /// Copies and retains the new NUL-terminated window title.
+    priv fn title(title: std.ffi.CStr) -> i32 = "rlb_window_title";
+    /// Copies validated RGBA8 images into the desktop icon property.
+    priv fn icons(icons: [NativeImage]) -> i32 = "rlb_window_icons";
+    /// Reads a single cached runtime flag.
+    priv fn flag(flag: u32) -> bool = "IsWindowState";
+    /// Applies a runtime flag if the active platform and mode permit it.
+    priv fn set_flag(flag: u32, enabled: bool) -> i32 = "rlb_window_flag";
+    /// Reads the active presentation mode.
+    priv fn mode() -> i32 = "rlb_window_mode";
+    /// Returns through windowed mode when switching fullscreen variants.
+    priv fn set_mode(mode: i32) -> i32 = "rlb_window_set_mode";
+    /// Requests maximization, minimization, restoration or focus.
+    priv fn action(action: i32) -> i32 = "rlb_window_action";
+    /// Sets whole-window opacity on X11.
+    priv fn opacity(opacity: f32) -> i32 = "rlb_window_opacity";
+    /// Returns global window coordinates where supported.
+    priv fn position(mut out: Vector2) -> i32 = "rlb_window_position";
+    /// Requests a new desktop position.
+    priv fn move_to(x: i32, y: i32) -> i32 = "rlb_window_move";
+    /// Reads raylib's current drawing scale.
+    priv fn scale(mut out: Vector2) -> i32 = "rlb_window_scale";
+    /// Applies the requested size or one pair of limits after checking the opposite pair.
+    priv fn resize(kind: i32, width: i32, height: i32) -> i32 = "rlb_window_resize";
+    /// Counts current GLFW outputs, not including disconnected monitors.
+    priv fn monitor_count() -> i32 = "GetMonitorCount";
+    /// Identifies the current output or writes -1 before the first Wayland surface enter.
+    priv fn current_monitor(mut index: i32) -> i32 = "rlb_current_monitor";
+    /// Copies one monitor's metrics and name while the index is valid.
+    priv fn monitor(index: i32, mut info: NativeMonitor, mut name: [u8]) -> i32 = "rlb_monitor_info";
+    /// Changes fullscreen output or moves an X11 window to the requested work area.
+    priv fn set_monitor(index: i32) -> i32 = "rlb_window_monitor";
+    /// Waits for events at the end of each frame.
+    priv fn wait_events() = "EnableEventWaiting";
+    /// Restores ordinary polling except while minimized without AlwaysRun.
+    priv fn poll_events() = "DisableEventWaiting";
+}
+
+pub extern service Clipboard {
+    /// Publishes copied text through the active GLFW selection owner.
+    priv fn write(text: std.ffi.CStr) -> i32 = "rlb_clipboard_write";
+    /// Receives one bounded selection into temporary native storage.
+    priv fn read(png: bool, mut out: ClipboardData) -> i32 = "rlb_clipboard_read";
+    /// Copies one selection into Blood storage and frees the native bytes.
+    priv fn take(data: ClipboardData, mut bytes: [u8]) = "rlb_clipboard_take";
+}
+
+pub extern service FramebufferHost {
+    /// Initializes the memory platform and reports any working-directory errno.
+    priv fn open(width: i32, height: i32, mut code: i32) -> i32 = "rlb_memory_open";
+    /// Presents the completed frame to the memory buffer without polling stdin.
+    priv fn finish() = "rlb_memory_finish";
+    /// Copies the top-down RGBA buffer if the destination can hold every pixel.
+    priv fn pixels(mut out: [Color]) -> bool = "rlb_memory_pixels";
+    /// Releases the renderer and the platform's pixel buffer.
+    priv fn close() = "rlb_close";
+}
+
+pub extern service Timing {
+    /// Updates the frame limiter and logs the new target interval.
+    priv fn set_target_fps(fps: i32) = "SetTargetFPS";
+    /// Reads the cached frame duration in seconds.
+    priv fn frame_time() -> f32 = "GetFrameTime";
+    /// Samples raylib's rolling FPS history from the last frame time and the GLFW clock.
+    priv fn fps() -> i32 = "GetFPS";
+    /// Samples the platform timer in seconds since initialization.
+    priv fn elapsed_time() -> f64 = "GetTime";
+}
+
+pub extern service Input {
+    /// Captures one complete input poll without retaining the event buffer.
+    priv fn record(frame: i32, history: NativeInputState, mut sample: NativeInputState, mut events: [NativeInputEvent]) -> i32 = "rlb_input_record";
+    /// Saves the current input and applies one validated frame.
+    priv fn replay(mut history: NativeInputState, mut saved: NativeInputState, events: [NativeInputEvent]) = "rlb_input_replay";
+    /// Reinstates the surrounding input snapshot.
+    priv fn restore(saved: NativeInputState) = "rlb_input_restore";
+    /// Checks for an undelivered desktop URI list or failure.
+    priv fn drop_pending() -> bool = "rlb_drop_pending";
+    /// Returns the transfer size or consumes an error.
+    priv fn drop_size() -> i32 = "rlb_drop_size";
+    /// Copies the latest drop before releasing native storage.
+    priv fn drop_take(mut bytes: [u8]) = "rlb_drop_take";
+    /// Reads desktop input and the frame interval to update the chosen camera controller.
+    priv fn update_camera(mut camera: NativeCamera3D, mode: i32) = "UpdateCamera";
+    /// Tests whether a joystick occupied this slot at the last poll.
+    priv fn gamepad_available(slot: i32) -> bool = "IsGamepadAvailable";
+    /// Tests whether GLFW could supply its standard gamepad layout.
+    priv fn gamepad_mapped(slot: i32) -> bool = "rlb_gamepad_mapped";
+    /// Copies the connected device's cached name without its terminator.
+    priv fn gamepad_name(slot: i32, mut out: [u8]) -> u64 = "rlb_gamepad_name";
+    /// Checks the given button for a press edge.
+    priv fn gamepad_pressed(slot: i32, button: i32) -> bool = "IsGamepadButtonPressed";
+    /// Reads the current held state.
+    priv fn gamepad_down(slot: i32, button: i32) -> bool = "IsGamepadButtonDown";
+    /// Checks the given button for a release edge.
+    priv fn gamepad_released(slot: i32, button: i32) -> bool = "IsGamepadButtonReleased";
+    /// Checks for an up button on an available slot.
+    priv fn gamepad_up(slot: i32, button: i32) -> bool = "IsGamepadButtonUp";
+    /// Reads the last held button encountered across all slots.
+    priv fn gamepad_button() -> i32 = "GetGamepadButtonPressed";
+    /// Returns the cached number of standard axes.
+    priv fn gamepad_axis_count(slot: i32) -> i32 = "GetGamepadAxisCount";
+    /// Reads the latest signed axis value.
+    priv fn gamepad_axis(slot: i32, axis: i32) -> f32 = "GetGamepadAxisMovement";
+    /// Installs a validated mapping and reports any synchronous GLFW error.
+    priv fn gamepad_mapping(mapping: std.ffi.CStr) -> i32 = "rlb_gamepad_mapping";
+    /// Reads the number of active emulated contacts.
+    priv fn touch_count() -> i32 = "GetTouchPointCount";
+    /// Reads a contact ID at a validated index.
+    priv fn touch_id(index: i32) -> i32 = "GetTouchPointId";
+    /// Reads the raw position at a validated index.
+    priv fn touch_position(index: i32) -> Vector2 = "GetTouchPosition";
+    /// Checks the native truncation of the first contact's X coordinate.
+    priv fn touch_x(mut x: i32) -> bool = "rlb_touch_x";
+    /// Checks the native truncation of the first contact's Y coordinate.
+    priv fn touch_y(mut y: i32) -> bool = "rlb_touch_y";
+    /// Replaces the set of visible gesture bits.
+    priv fn set_gestures(mask: u32) = "SetGesturesEnabled";
+    /// Compares a single gesture bit with the filtered result.
+    priv fn gesture_detected(flag: u32) -> bool = "IsGestureDetected";
+    /// Reads the filtered recognition result or zero.
+    priv fn gesture() -> i32 = "GetGestureDetected";
+    /// Samples the elapsed hold time using raylib's clock.
+    priv fn gesture_hold_duration() -> f32 = "GetGestureHoldDuration";
+    /// Reads the last normalized displacement.
+    priv fn gesture_drag_vector() -> Vector2 = "GetGestureDragVector";
+    /// Reads the cached swipe angle in degrees.
+    priv fn gesture_drag_angle() -> f32 = "GetGestureDragAngle";
+    /// Reads the cached displacement between two contacts.
+    priv fn gesture_pinch_vector() -> Vector2 = "GetGesturePinchVector";
+    /// Reads the cached pinch angle in degrees.
+    priv fn gesture_pinch_angle() -> f32 = "GetGesturePinchAngle";
+    /// Tests the last up-to-down transition for a valid key code.
+    priv fn is_key_pressed(key: i32) -> bool = "IsKeyPressed";
+    /// Reads the per-poll GLFW repeat flag.
+    priv fn is_key_pressed_repeat(key: i32) -> bool = "IsKeyPressedRepeat";
+    /// Reads the cached state of a native key code. Out-of-range codes return false.
+    priv fn is_key_down(key: i32) -> bool = "IsKeyDown";
+    /// Tests the last down-to-up transition for a valid key code.
+    priv fn is_key_released(key: i32) -> bool = "IsKeyReleased";
+    /// Tests for an up state. Invalid key codes return false.
+    priv fn is_key_up(key: i32) -> bool = "IsKeyUp";
+    /// Pops the first queued key press, returning zero when empty.
+    priv fn next_key_press() -> i32 = "GetKeyPressed";
+    /// Pops the first queued character, returning zero when empty.
+    priv fn next_char() -> i32 = "GetCharPressed";
+    /// Stores the keyboard code that requests a window close.
+    priv fn set_exit_key(key: i32) = "SetExitKey";
+    /// Copies the native layout name before GLFW can replace it and reports the GLFW error code.
+    priv fn key_name(key: i32, mut out: [u8], mut error: i32) -> u64 = "rlb_key_name";
+    /// Tests for a mouse or touch press in the last poll.
+    priv fn is_mouse_button_pressed(button: i32) -> bool = "IsMouseButtonPressed";
+    /// Tests for a held mouse button or touch.
+    priv fn is_mouse_button_down(button: i32) -> bool = "IsMouseButtonDown";
+    /// Tests for a mouse or touch release in the last poll.
+    priv fn is_mouse_button_released(button: i32) -> bool = "IsMouseButtonReleased";
+    /// Tests for an up state in either native input array.
+    priv fn is_mouse_button_up(button: i32) -> bool = "IsMouseButtonUp";
+    /// Writes the truncated X coordinate if the signed native cast is valid.
+    priv fn mouse_x(mut x: i32) -> bool = "rlb_mouse_x";
+    /// Writes the truncated Y coordinate if the signed native cast is valid.
+    priv fn mouse_y(mut y: i32) -> bool = "rlb_mouse_y";
+    /// Sets the unscaled pointer position and returns a platform or GLFW status.
+    priv fn set_mouse_position(x: i32, y: i32) -> i32 = "rlb_set_mouse_position";
+    /// Sets the offset added to the cached mouse position before scaling.
+    priv fn set_mouse_offset(x: i32, y: i32) = "SetMouseOffset";
+    /// Stores both scale factors used by mouse position and motion reads.
+    priv fn set_mouse_scale(x: f32, y: f32) = "SetMouseScale";
+    /// Reports the signed scroll axis with greater magnitude, preferring Y on a tie.
+    priv fn mouse_wheel_move() -> f32 = "GetMouseWheelMove";
+    /// Selects a standard cursor shape and reports any synchronous GLFW error.
+    priv fn set_mouse_cursor(shape: i32) -> i32 = "rlb_set_mouse_cursor";
+    /// Changes visibility or pointer capture and reports any synchronous GLFW error.
+    priv fn cursor_mode(mode: i32) -> i32 = "rlb_cursor_mode";
+    /// Reads raylib's hidden flag, also set for a disabled cursor.
+    priv fn is_cursor_hidden() -> bool = "IsCursorHidden";
+    /// Copies the offset and scaled mouse position.
+    priv fn mouse_position(mut position: Vector2) = "rlb_mouse_position";
+    /// Copies the scaled movement between polls.
+    priv fn mouse_delta(mut delta: Vector2) = "rlb_mouse_delta";
+    /// Copies the latest scroll event on both axes.
+    priv fn mouse_wheel(mut wheel: Vector2) = "rlb_mouse_wheel";
+    /// Reads the cursor enter/leave flag.
+    priv fn is_cursor_on_screen() -> bool = "IsCursorOnScreen";
+}
+
+pub extern service CameraMath {
+    /// Normalizes only when the squared magnitude is a positive normal float.
+    priv fn normalize(v: Vector3, mut out: Vector3) -> bool = "rlb_vector_normalize";
+    /// Applies a matrix to a position with implicit homogeneous component one.
+    priv fn transform(point: Vector3, matrix: Matrix, mut out: Vector3) = "rlb_transform_point";
+    /// Creates a translation matrix.
+    priv fn translate(offset: Vector3, mut out: Matrix) = "rlb_translate";
+    /// Creates a nonuniform scale matrix.
+    priv fn scale(factors: Vector3, mut out: Matrix) = "rlb_scale";
+    /// Converts degrees to raymath radians and builds a rotation matrix.
+    priv fn rotate(axis: Vector3, degrees: f32, mut out: Matrix) = "rlb_rotate";
+    /// Composes transformations in application order.
+    priv fn compose(first: Matrix, second: Matrix, mut out: Matrix) = "rlb_then";
+    /// Rejects a zero or parallel basis before calling MatrixLookAt.
+    priv fn basis(camera: NativeCamera3D) -> bool = "rlb_camera_basis";
+    /// Computes a look-at view matrix, without projection.
+    priv fn view_matrix(camera: NativeCamera3D, mut out: Matrix) = "rlb_camera_view";
+    /// Projects with an explicit viewport and raylib's default clipping planes.
+    priv fn project(camera: NativeCamera3D, point: Vector3, width: i32, height: i32, mut out: Vector2) = "rlb_project";
+    /// Unprojects a viewport point into a world ray.
+    priv fn pick(camera: NativeCamera3D, point: Vector2, width: i32, height: i32, mut out: Ray) = "rlb_pick";
+    /// Applies explicit controls independent of input polling and timing.
+    priv fn move_camera(mut camera: NativeCamera3D, movement: Vector3, rotation: Vector3, zoom: f32) = "rlb_move_camera";
+    /// Writes all four rows of raylib's world-to-screen matrix.
+    priv fn matrix(camera: Camera2D, mut out: Matrix) = "rlb_camera_matrix";
+    /// Transforms a world point without reading the current graphics state.
+    priv fn world_to_screen(camera: Camera2D, world: Vector2, mut screen: Vector2) = "rlb_world_to_screen";
+    /// Applies the inverse of raylib's 2D camera matrix without opening a display.
+    priv fn screen_to_world(camera: Camera2D, screen: Vector2, mut world: Vector2) = "rlb_screen_to_world";
+}
+
+pub extern service SplineMath {
+    /// Interpolates two points and returns both coordinates by value.
+    priv fn linear(a: Vector2, b: Vector2, t: f32) -> Vector2 = "rlb_sample_linear_v2";
+    /// Evaluates one uniform cubic B-spline span.
+    priv fn basis(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: f32) -> Vector2 = "rlb_sample_basis_v2";
+    /// Evaluates a Catmull–Rom span from b to c.
+    priv fn catmull_rom(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: f32) -> Vector2 = "rlb_sample_catmull_rom_v2";
+    /// Evaluates the quadratic from a to c with control point b.
+    priv fn quadratic(a: Vector2, b: Vector2, c: Vector2, t: f32) -> Vector2 = "rlb_sample_quadratic_v2";
+    /// Evaluates the cubic from a to d with control points b and c.
+    priv fn cubic(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: f32) -> Vector2 = "rlb_sample_cubic_v2";
+}
+
+pub extern service ColorMath {
+    /// Compares all four byte channels.
+    priv fn equal(a: Color, b: Color) -> bool = "rlb_color_equal";
+    /// Replaces alpha with a clamped fraction of 255.
+    priv fn fade(color: Color, alpha: f32) -> Color = "rlb_fade";
+    /// Preserves the high bit of raylib's signed packed result.
+    priv fn hex(color: Color) -> u32 = "rlb_color_hex";
+    /// Unpacks a number with red in the most significant byte.
+    priv fn from_hex(value: u32) -> Color = "GetColor";
+    /// Converts byte channels to fractions of 255.
+    priv fn normalized(color: Color) -> NormalizedColor = "rlb_color_normalized";
+    /// Truncates four validated fractions to bytes.
+    priv fn from_normalized(rgba: NormalizedColor) -> Color = "rlb_color_from_normalized";
+    /// Converts RGB to degrees, saturation and value.
+    priv fn hsv(color: Color) -> Hsv = "rlb_color_hsv";
+    /// Converts checked HSV components to opaque RGB.
+    priv fn from_hsv(hue: f32, saturation: f32, value: f32) -> Color = "ColorFromHSV";
+    /// Multiplies the four channels by the corresponding tint channels.
+    priv fn tint(r: u8, g: u8, b: u8, a: u8, tint: Color) -> Color = "rlb_color_tint_scalar";
+    /// Applies a signed brightness adjustment to RGB.
+    priv fn brightness(color: Color, factor: f32) -> Color = "rlb_color_brightness";
+    /// Applies a signed contrast adjustment to RGB.
+    priv fn contrast(color: Color, factor: f32) -> Color = "rlb_color_contrast";
+    /// Replaces the alpha byte without changing RGB.
+    priv fn alpha(color: Color, alpha: f32) -> Color = "rlb_color_alpha";
+    /// Composites a tinted source over a destination.
+    priv fn blend(dst: Color, r: u8, g: u8, b: u8, a: u8,
+                  tint: Color) -> Color = "rlb_color_blend_scalar";
+    /// Interpolates all four channels.
+    priv fn lerp(a: Color, b: Color, factor: f32) -> Color = "rlb_color_lerp";
+    /// Counts complete storage blocks, returning zero if the byte count is too large.
+    priv fn data_size(width: i32, height: i32, format: i32) -> i32 = "rlb_pixel_data_size";
+    /// Decodes one uncompressed pixel, checking alignment, length and normalized channels.
+    priv fn read_pixel(format: i32, data: [u8], mut out: Color) -> i32 = "rlb_read_pixel";
+    /// Encodes one integer pixel after checking the format and destination length.
+    priv fn write_pixel(format: i32, mut data: [u8], color: Color) -> i32 = "rlb_write_pixel";
+}
+
+pub extern service Meshes {
+    /// Parses a bounded, owned copy under the CPU allocation guard.
+    priv fn gltf_open(bytes: [u8], mut doc: NativeGltf) -> i32 = "rlb_gltf_open";
+    /// Releases all parser allocations together, never the independently copied meshes.
+    priv fn gltf_close(doc: NativeGltf) = "rlb_gltf_close";
+    /// Gets the length and storage kind of a buffer or image in the file table.
+    priv fn gltf_size(doc: NativeGltf, index: u64, mut external: bool) -> u64 = "rlb_gltf_size";
+    /// Copies an external name or embedded file to caller-owned storage.
+    priv fn gltf_copy(doc: NativeGltf, index: u64, mut out: [u8]) = "rlb_gltf_copy";
+    /// Copies a referenced buffer read by the caller.
+    priv fn gltf_supply(mut doc: NativeGltf, index: u64, buffer: [u8]) -> i32 = "rlb_gltf_supply";
+    /// Validates the supplied buffers, references and hierarchy before traversal.
+    priv fn gltf_validate(mut doc: NativeGltf) -> i32 = "rlb_gltf_validate";
+    /// Copies joint names, rest transforms and source-timed channels.
+    priv fn gltf_animations(doc: NativeGltf, mut clips: NativeAnimations) -> i32 = "rlb_gltf_animations";
+    /// Attaches rest arrays and staging storage to the model's unique skinned meshes.
+    priv fn gltf_skin(doc: NativeGltf, clips: NativeAnimations, bindings: [SkinBinding], mut skin: NativeSkin) -> i32 = "rlb_gltf_skin";
+    /// Releases joint and track allocations.
+    priv fn animations_close(clips: NativeAnimations) = "rlb_animations_close";
+    /// Copies an indexed name without a terminator.
+    priv fn animation_name(clips: NativeAnimations, index: u64, bone: bool, mut out: [u8]) -> u64 = "rlb_animation_name";
+    /// Returns a clip's last source key time.
+    priv fn animation_duration(clips: NativeAnimations, index: u64) -> f32 = "rlb_animation_duration";
+    /// Checks the joint layout and rest data, not just the number of joints.
+    priv fn animations_match(a: NativeAnimations, b: NativeAnimations) -> bool = "rlb_animations_match";
+    /// Releases rest data and pose scratch space without touching the target meshes.
+    priv fn skin_close(skin: NativeSkin) = "rlb_skin_close";
+    /// Copies the current joint transform, inverse bind and parent index.
+    priv fn skin_bone(skin: NativeSkin, clips: NativeAnimations, index: u64, mut posed: Matrix, mut inverse: Matrix) -> i32 = "rlb_skin_bone";
+    /// Evaluates checked samples into scratch storage, rejecting singular or non-finite results.
+    priv fn pose_stage(mut skin: NativeSkin, clips: NativeAnimations, pose: NativePose) -> bool = "rlb_pose_stage";
+    /// Publishes validated transforms, positions and normals to CPU geometry.
+    priv fn pose_commit(mut skin: NativeSkin) = "rlb_pose_commit";
+    /// Resolves the active scene after validation.
+    priv fn gltf_scene(mut doc: NativeGltf) -> i32 = "rlb_gltf_scene";
+    /// Returns base color, one-based map number (zero for none) and double-sidedness.
+    priv fn gltf_surface(doc: NativeGltf, index: u64, mut tint: Color, mut image: u64,
+                         mut double_sided: bool) -> i32 = "rlb_gltf_surface";
+    /// Resolves a node's full world transform and primitive reference.
+    priv fn gltf_part(doc: NativeGltf, index: u64, mut part: NativePlacement) = "rlb_gltf_part";
+    /// Copies one primitive into an independently owned guarded mesh.
+    priv fn gltf_mesh(doc: NativeGltf, index: u64, mut mesh: NativeMesh) -> i32 = "rlb_gltf_mesh";
+    /// Adds all transformed positions to the model box, rejecting overflow.
+    priv fn expand_bounds(mesh: NativeMesh, matrix: Matrix, first: bool, mut box: BoundingBox) -> bool = "rlb_model_bounds";
+    /// Encodes OBJ or C arrays into guarded memory without opening a file.
+    priv fn encode(mesh: NativeMesh, code: bool, name: std.ffi.CStr, mut out: EncodedAsset) -> i32 = "rlb_mesh_encode";
+    /// Transfers and releases the guarded text buffer.
+    priv fn take(buffer: EncodedAsset, mut out: [u8]) = "rlb_image_take";
+    /// Runs a bounded procedural generator without uploading its buffers.
+    priv fn generate(kind: i32, x: f32, y: f32, z: f32, u: i32, v: i32, mut out: NativeMesh) -> i32 = "rlb_mesh_generate";
+    /// Copies image-derived triangles into independent CPU storage.
+    priv fn map(image: NativeImage, size: Vector3, cubic: bool, mut out: NativeMesh) -> i32 = "rlb_mesh_map";
+    /// Checks complete triangles and copies both slices.
+    priv fn create(vertices: [MeshVertex], indices: [u16], mut out: NativeMesh) -> i32 = "rlb_mesh_create";
+    /// Releases the CPU allocation groups without touching a device.
+    priv fn close(mesh: NativeMesh) = "rlb_mesh_close";
+    /// Copies one checked vertex from separate native arrays.
+    priv fn vertex(mesh: NativeMesh, index: i32, mut out: MeshVertex) = "rlb_mesh_vertex";
+    /// Resolves a checked face index to three vertex indices.
+    priv fn triangle(mesh: NativeMesh, index: i32, mut out: MeshTriangle) = "rlb_mesh_triangle";
+    /// Computes axis-aligned bounds in mesh coordinates.
+    priv fn bounds(mesh: NativeMesh, mut out: BoundingBox) = "rlb_mesh_bounds";
+    /// Attaches a separately guarded tangent buffer on success.
+    priv fn tangents(mut mesh: NativeMesh) -> i32 = "rlb_mesh_tangents";
+    /// Copies a checked tangent and its handedness.
+    priv fn tangent(mesh: NativeMesh, index: i32, mut out: MeshTangent) = "rlb_mesh_tangent";
+    /// Replaces CPU positions or normals before upload.
+    priv fn vectors(mut mesh: NativeMesh, normals: bool, first: i32, values: [Vector3]) -> i32 = "rlb_mesh_vectors";
+    /// Replaces CPU texture coordinates before upload.
+    priv fn uvs(mut mesh: NativeMesh, first: i32, values: [Vector2]) -> i32 = "rlb_mesh_uvs";
+}
+
+pub extern service Graphics {
+    /// Updates device buffers before committing the staged CPU pose.
+    priv fn pose_upload(mut skin: NativeSkin) -> bool = "rlb_pose_upload";
+    /// Adjusts culling for this surface and the handedness of its world transform.
+    priv fn model_part(mesh: NativeMesh, matrix: Matrix, material: NativeMaterial, double_sided: bool) -> i32 = "rlb_model_part";
+    /// Flushes pending draws before switching the rasterization mode.
+    priv fn model_wire(enabled: bool) = "rlb_model_wire";
+    /// Submits one or more transforms with borrowed material descriptors.
+    priv fn mesh_instances(mesh: NativeMesh, transforms: [Matrix], material: NativeMaterial) -> i32 = "rlb_mesh_instances";
+    /// Uses the current scene camera for a full texture.
+    priv fn billboard(texture: NativeTexture, position: Vector3, height: f32, tint: Color) = "rlb_billboard";
+    /// Draws a centered region with an explicit world size.
+    priv fn billboard_region(texture: NativeTexture, source: Rectangle, position: Vector3, size: Vector2,
+                             tint: Color) = "rlb_billboard_region";
+    /// Draws a region with an explicit orientation and anchor.
+    priv fn billboard_pro(texture: NativeTexture, source: Rectangle, position: Vector3, up: Vector3,
+                          size: Vector2, origin: Vector2, rotation: f32, tint: Color) = "rlb_billboard_pro";
+    /// Uploads mesh storage outside the CPU allocation guard.
+    priv fn mesh_upload(mut mesh: NativeMesh, dynamic: bool) -> i32 = "rlb_mesh_upload";
+    /// Releases only renderer buffers, retaining CPU geometry.
+    priv fn mesh_detach(mut mesh: NativeMesh) = "rlb_mesh_detach";
+    /// Synchronizes a position or normal range with its CPU mirror.
+    priv fn mesh_vectors(mut mesh: NativeMesh, normals: bool, first: i32, values: [Vector3]) -> i32 = "rlb_mesh_vectors";
+    /// Synchronizes the selected UV range with its CPU mirror.
+    priv fn mesh_uvs(mut mesh: NativeMesh, first: i32, values: [Vector2]) -> i32 = "rlb_mesh_uvs";
+    /// Submits a mesh immediately with the active shader and a borrowed diffuse map.
+    priv fn mesh_draw(mesh: NativeMesh, transform: Matrix, texture: NativeTexture, tint: Color) = "rlb_mesh_draw";
+    /// Saves the previous view and enables depth testing on the current target.
+    priv fn begin_space(camera: NativeCamera3D, mut previous: NativeView) -> bool = "rlb_view_space";
+    /// Submits a line segment in world coordinates.
+    priv fn line3(a: Vector3, b: Vector3, color: Color) = "rlb_line3";
+    /// Submits raylib's short point marker.
+    priv fn point3(p: Vector3, color: Color) = "rlb_point3";
+    /// Rotates an XY circle about the given axis.
+    priv fn circle3(p: Vector3, radius: f32, axis: Vector3, angle: f32, color: Color) = "rlb_circle3";
+    /// Submits a single triangle.
+    priv fn triangle3(a: Vector3, b: Vector3, c: Vector3, color: Color) = "rlb_triangle3";
+    /// Borrows vertices for a strip with a checked signed count.
+    priv fn strip3(@ptr points: [Vector3], count: i32, color: Color) = "rlb_strip3";
+    /// Fills a centered cuboid.
+    priv fn cube(position: Vector3, size: Vector3, color: Color) = "rlb_cube";
+    /// Draws the edges of a centered cuboid.
+    priv fn cube_wires(position: Vector3, size: Vector3, color: Color) = "rlb_cube_wires";
+    /// Draws a sphere with the default segmentation.
+    priv fn sphere(position: Vector3, radius: f32, color: Color) = "rlb_sphere";
+    /// Draws a sphere with explicit segmentation.
+    priv fn sphere_ex(position: Vector3, radius: f32, rings: i32, slices: i32, color: Color) = "rlb_sphere_ex";
+    /// Draws a wire sphere.
+    priv fn sphere_wires(position: Vector3, radius: f32, rings: i32, slices: i32, color: Color) = "rlb_sphere_wires";
+    /// Draws a vertical cylinder with independent end radii.
+    priv fn cylinder(base: Vector3, top: f32, bottom: f32, height: f32, sides: i32, color: Color) = "rlb_cylinder";
+    /// Outlines a vertical cylinder.
+    priv fn cylinder_wires(base: Vector3, top: f32, bottom: f32, height: f32, sides: i32, color: Color) = "rlb_cylinder_wires";
+    /// Draws a cylinder along a segment.
+    priv fn cylinder_between(a: Vector3, b: Vector3, r1: f32, r2: f32, sides: i32, color: Color) = "rlb_cylinder_between";
+    /// Outlines a cylinder along a segment.
+    priv fn cylinder_between_wires(a: Vector3, b: Vector3, r1: f32, r2: f32, sides: i32, color: Color) = "rlb_cylinder_between_wires";
+    /// Draws a segment capped by hemispheres.
+    priv fn capsule(a: Vector3, b: Vector3, radius: f32, rings: i32, slices: i32, color: Color) = "rlb_capsule";
+    /// Outlines a capsule.
+    priv fn capsule_wires(a: Vector3, b: Vector3, radius: f32, rings: i32, slices: i32, color: Color) = "rlb_capsule_wires";
+    /// Draws an XZ rectangle.
+    priv fn plane(position: Vector3, size: Vector2, color: Color) = "rlb_plane";
+    /// Draws a scaled direction vector.
+    priv fn draw_ray(ray: Ray, color: Color) = "rlb_draw_ray";
+    /// Submits the edges of a bounding box.
+    priv fn draw_bounds(box: BoundingBox, color: Color) = "rlb_draw_bounds";
+    /// Draws the origin grid with raylib's built-in colors.
+    priv fn grid(slices: i32, spacing: f32) = "DrawGrid";
+    /// Reports programmable rendering without trying to compile a program.
+    priv fn shaders_supported() -> bool = "rlb_shaders_supported";
+    /// Links the supplied stages and rejects the default fallback.
+    priv fn shader_open(vertex: std.ffi.CStr, fragment: std.ffi.CStr, mut out: NativeShader) -> i32 = "rlb_shader_open";
+    /// Flushes pending draws and deletes this shader program.
+    priv fn shader_close(shader: NativeShader) = "rlb_shader_close";
+    /// Switches programs and saves the enclosing program and location table.
+    priv fn shader_begin(shader: NativeShader, mut previous: NativeShader) = "rlb_shader_begin";
+    /// Restores the previous program after drawing.
+    priv fn shader_end(previous: NativeShader) = "rlb_shader_end";
+    /// Resolves a named vertex input or returns -1.
+    priv fn shader_attribute(shader: NativeShader, name: std.ffi.CStr) -> i32 = "rlb_shader_attribute";
+    /// Reflects the type, array capacity and ownership of a named uniform.
+    priv fn shader_uniform(shader: NativeShader, name: std.ffi.CStr, mut out: NativeUniform) -> i32 = "rlb_shader_uniform";
+    /// Sends complete float elements after submitting earlier draws.
+    priv fn shader_floats(shader: NativeShader, uniform: NativeUniform, @ptr values: [f32], count: i32) = "rlb_shader_floats";
+    /// Sends complete signed integer or boolean elements.
+    priv fn shader_ints(shader: NativeShader, uniform: NativeUniform, @ptr values: [i32], count: i32) = "rlb_shader_ints";
+    /// Sends complete unsigned integer elements.
+    priv fn shader_uints(shader: NativeShader, uniform: NativeUniform, @ptr values: [u32], count: i32) = "rlb_shader_uints";
+    /// Supplies a full raylib matrix to an active mat4 uniform.
+    priv fn shader_matrix(shader: NativeShader, uniform: NativeUniform, matrix: Matrix) = "rlb_shader_matrix";
+    /// Checks the current shader and reserves a texture unit for the drawing scope.
+    priv fn sampler_begin(shader: NativeShader, uniform: NativeUniform, texture: NativeTexture,
+                          mut saved: NativeSampler) -> i32 = "rlb_sampler_begin";
+    /// Restores the previous sampler uniform and releases the borrowed texture unit.
+    priv fn sampler_end(shader: NativeShader, uniform: NativeUniform, saved: NativeSampler) = "rlb_sampler_end";
+    /// Switches blend state and returns the enclosing mode.
+    priv fn blend_mode(mode: i32) -> i32 = "rlb_blend_mode";
+    /// Returns the context-owned default font only when both the data and texture are live.
+    priv fn font_default(mut out: NativeFont) -> bool = "rlb_font_default";
+    /// Places a UTF-8 label with a per-call line gap.
+    priv fn font_draw(font: NativeFont, text: std.ffi.CStr, position: Vector2,
+                      style: TextStyle, color: Color) = "rlb_font_draw";
+    /// Rotates a UTF-8 label around a local origin.
+    priv fn font_rotate(font: NativeFont, text: std.ffi.CStr, position: Vector2, origin: Vector2,
+                        angle: f32, style: TextStyle, color: Color) = "rlb_font_rotate";
+    /// Submits a single glyph, including the padding of its source rectangle.
+    priv fn font_draw_point(font: NativeFont, codepoint: i32, position: Vector2, size: f32,
+                            color: Color) = "rlb_font_draw_point";
+    /// Borrows a sequence of validated Unicode scalars.
+    priv fn font_draw_points(font: NativeFont, points: [i32], position: Vector2,
+                             style: TextStyle, color: Color) = "rlb_font_draw_points";
+    /// Samples the frame timing history and draws the built-in FPS indicator.
+    priv fn draw_fps(x: i32, y: i32) = "DrawFPS";
+    /// Submits an unscaled texture with integer coordinates.
+    priv fn texture_at(texture: NativeTexture, x: i32, y: i32, tint: Color) = "rlb_draw_texture_at";
+    /// Submits an unscaled texture with a floating-point origin.
+    priv fn texture(texture: NativeTexture, position: Vector2, tint: Color) = "rlb_draw_texture";
+    /// Rotates and scales an entire uploaded texture.
+    priv fn transformed_texture(texture: NativeTexture, position: Vector2, rotation: f32, scale: f32,
+                                tint: Color) = "rlb_draw_texture_ex";
+    /// Submits a top-left region with optional axis flips.
+    priv fn texture_region(texture: NativeTexture, source: Rectangle, position: Vector2,
+                           tint: Color) = "rlb_draw_texture_region";
+    /// Submits a transformed quad with independent source and destination rectangles.
+    priv fn sprite(texture: NativeTexture, source: Rectangle, dest: Rectangle, origin: Vector2,
+                   rotation: f32, tint: Color) = "rlb_draw_sprite";
+    /// Submits a checked three- or nine-patch.
+    priv fn patch(texture: NativeTexture, patch: NativePatch, dest: Rectangle, origin: Vector2,
+                  rotation: f32, tint: Color) = "rlb_draw_patch";
+    /// Saves the current shape texture binding without taking ownership.
+    priv fn shapes_texture(mut texture: NativeTexture, mut source: Rectangle) = "rlb_shapes_texture";
+    /// Binds a live texture and region until the enclosing callback returns.
+    priv fn set_shapes_texture(texture: NativeTexture, source: Rectangle) = "rlb_set_shapes_texture";
+    /// Allocates both render attachments and verifies completeness.
+    priv fn open_target(width: i32, height: i32, format: i32, mut raw: NativeTarget) -> i32 = "rlb_target_open";
+    /// Deletes the framebuffer and both attachments without losing an active parent.
+    priv fn close_target(target: NativeTarget) = "rlb_target_close";
+    /// Saves the outer camera, scissor and framebuffer and binds the exclusive attachment.
+    priv fn begin_target(id: u32, mut color: NativeTexture, mut previous: NativePass) = "rlb_target_push";
+    /// Flushes target geometry and restores the enclosing render pass.
+    priv fn end_target(previous: NativePass) = "rlb_target_pop";
+    /// Uploads an image as a texture (zero) or a checked cubemap layout.
+    priv fn upload(image: NativeImage, layout: i32, mut out: NativeTexture) -> i32 = "rlb_texture_upload";
+    /// Flushes any pending draws and deletes the texture name.
+    priv fn close_texture(texture: NativeTexture) = "rlb_texture_close";
+    /// Imports a renderer-owned readback into independent guarded image storage.
+    priv fn download(texture: NativeTexture, flip: bool, mut out: NativeImage) -> i32 = "rlb_texture_download";
+    /// Replaces a checked rectangle with the base level of an image.
+    priv fn update_texture(mut texture: NativeTexture, x: i32, y: i32, image: NativeImage) -> i32 = "rlb_texture_update";
+    /// Uploads a checked area of RGBA texels directly from a borrowed slice.
+    priv fn update_pixels(mut texture: NativeTexture, x: i32, y: i32, width: i32, height: i32,
+                          @ptr pixels: [Color]) -> i32 = "rlb_texture_pixels";
+    /// Generates the mip chain, reporting unsupported devices and native failures.
+    priv fn texture_mipmaps(mut texture: NativeTexture) -> i32 = "rlb_texture_mipmaps";
+    /// Applies a supported filter or wrap mode after flushing prior draws.
+    priv fn configure_texture(mut texture: NativeTexture, filter: bool, code: i32) -> i32 = "rlb_texture_configure";
+    /// Saves the previous camera, flushes the current batch and sets the modelview matrix.
+    priv fn begin_camera(camera: Camera2D, mut previous: NativeView) = "rlb_view_flat";
+    /// Flushes the camera pass and restores its parent or screen coordinates.
+    priv fn end_camera(previous: NativeView) = "rlb_view_end";
+    /// Copies the active clip or framebuffer bounds and reports whether a clip was active.
+    priv fn clip_bounds(mut bounds: ClipRect) -> bool = "rlb_clip_bounds";
+    /// Applies a nonempty scissor inside the current render surface.
+    priv fn begin_clip(rect: ClipRect) = "rlb_begin_clip";
+    /// Flushes clipped drawing and disables the scissor test.
+    priv fn end_clip() = "rlb_end_clip";
+    /// Samples the clock and resets the drawing transform.
+    priv fn begin() = "BeginDrawing";
+    /// Presents the frame and returns the screenshot status, with any errno in `error`.
+    priv fn finish(mut error: i32) -> i32 = "rlb_finish";
+    /// Clears the current color and depth buffers.
+    priv fn clear(color: Color) = "rlb_clear";
+    /// Submits a one-pixel quad at the given position.
+    priv fn pixel(position: Vector2, color: Color) = "rlb_pixel";
+    /// Submits two line vertices.
+    priv fn line(start: Vector2, end: Vector2, color: Color) = "rlb_line";
+    /// Submits a triangle strip for a positive length and thickness.
+    priv fn thick_line(sx: f32, sy: f32, ex: f32, ey: f32, thickness: f32, color: Color) = "rlb_thick_line_f32";
+    /// Draws consecutive pairs in a borrowed array with a checked count.
+    priv fn line_strip(@ptr points: [Vector2], count: i32, color: Color) = "rlb_line_strip";
+    /// Submits a filled circle to the current drawing batch.
+    priv fn circle(center: Vector2, radius: f32, color: Color) = "rlb_circle";
+    /// Submits the circle's 36 outline segments.
+    priv fn circle_outline(center: Vector2, radius: f32, color: Color) = "rlb_circle_outline";
+    /// Submits the ellipse's 36 triangles.
+    priv fn ellipse(center: Vector2, radius_x: f32, radius_y: f32, color: Color) = "rlb_ellipse";
+    /// Submits the ellipse's 36 outline segments.
+    priv fn ellipse_outline(center: Vector2, radius_x: f32, radius_y: f32, color: Color) = "rlb_ellipse_outline";
+    /// Submits an axis-aligned quad using the signed dimensions.
+    priv fn rectangle(rect: Rectangle, color: Color) = "rlb_rectangle";
+    /// Draws four strips using raylib's signed outline thickness.
+    priv fn rectangle_outline(rect: Rectangle, thickness: f32, color: Color) = "rlb_rectangle_outline";
+    /// Submits the triangle in the given vertex order.
+    priv fn triangle(ax: f32, ay: f32, bx: f32, by: f32,
+                     cx: f32, cy: f32, color: Color) = "rlb_triangle_f32";
+    /// Submits the triangle's three edges.
+    priv fn triangle_outline(a: Vector2, b: Vector2, c: Vector2, color: Color) = "rlb_triangle_outline";
+    /// Draws a fan from a borrowed array with a checked count.
+    priv fn triangle_fan(@ptr points: [Vector2], count: i32, color: Color) = "rlb_triangle_fan";
+    /// Draws a strip from a borrowed array with a checked count.
+    priv fn triangle_strip(@ptr points: [Vector2], count: i32, color: Color) = "rlb_triangle_strip";
+    /// Draws a pixel at integer coordinates in the current view.
+    priv fn pixel_at(x: i32, y: i32, color: Color) = "rlb_pixel_at";
+    /// Draws a line with integer endpoints.
+    priv fn line_at(x1: i32, y1: i32, x2: i32, y2: i32, color: Color) = "rlb_line_at";
+    /// Interpolates y with raylib's cubic ease-in-out.
+    priv fn bezier_line(start: Vector2, end: Vector2, thickness: f32, color: Color) = "rlb_bezier_line";
+    /// Submits a sequence of dashes with nonnegative spacing.
+    priv fn dashed_line(start: Vector2, end: Vector2, dash: i32, gap: i32, color: Color) = "rlb_dashed_line";
+    /// Submits the three vertices with their corresponding colors.
+    priv fn triangle_gradient(a: Vector2, b: Vector2, c: Vector2,
+                              ca: Color, cb: Color, cc: Color) = "rlb_triangle_gradient";
+    /// Draws the border relative to the triangle's incenter.
+    priv fn thick_triangle_outline(a: Vector2, b: Vector2, c: Vector2,
+                                   thickness: f32, color: Color) = "rlb_thick_triangle_outline";
+    /// Draws a filled rectangle with integer coordinates and dimensions.
+    priv fn rectangle_at(x: i32, y: i32, width: i32, height: i32, color: Color) = "rlb_rectangle_at";
+    /// Draws a filled rectangle from two vectors.
+    priv fn sized_rectangle(position: Vector2, size: Vector2, color: Color) = "rlb_sized_rectangle";
+    /// Draws a rectangle around its local pivot.
+    priv fn rotated_rectangle(rect: Rectangle, origin: Vector2, rotation: f32, color: Color) = "rlb_rotated_rectangle";
+    /// Interpolates between the horizontal edges.
+    priv fn vertical_gradient(x: i32, y: i32, width: i32, height: i32,
+                              top: Color, bottom: Color) = "rlb_vertical_gradient";
+    /// Interpolates between the vertical edges.
+    priv fn horizontal_gradient(x: i32, y: i32, width: i32, height: i32,
+                                left: Color, right: Color) = "rlb_horizontal_gradient";
+    /// Submits four corner colors starting at the top left and proceeding downwards.
+    priv fn rectangle_gradient(rect: Rectangle, tl: Color, bl: Color, br: Color, tr: Color) = "rlb_rectangle_gradient";
+    /// Submits four lines inset by half a transformed pixel.
+    priv fn rectangle_outline_at(x: i32, y: i32, width: i32, height: i32, color: Color) = "rlb_rectangle_outline_at";
+    /// Fills the rectangle with one arc per corner.
+    priv fn rounded_rectangle(rect: Rectangle, roundness: f32, segments: i32, color: Color) = "rlb_rounded_rectangle";
+    /// Draws thin lines around the rounded edges.
+    priv fn rounded_rectangle_outline(rect: Rectangle, roundness: f32,
+                                      segments: i32, color: Color) = "rlb_rounded_rectangle_outline";
+    /// Draws a rounded border with signed thickness.
+    priv fn thick_rounded_rectangle_outline(rect: Rectangle, roundness: f32, segments: i32,
+                                            thickness: f32, color: Color) = "rlb_thick_rounded_rectangle_outline";
+    /// Fills a regular polygon around its center.
+    priv fn polygon(center: Vector2, sides: i32, radius: f32, rotation: f32, color: Color) = "rlb_polygon";
+    /// Submits the polygon's edges as lines.
+    priv fn polygon_outline(center: Vector2, sides: i32, radius: f32, rotation: f32, color: Color) = "rlb_polygon_outline";
+    /// Draws a strip along the regular polygon's edges.
+    priv fn thick_polygon_outline(center: Vector2, sides: i32, radius: f32, rotation: f32,
+                                  thickness: f32, color: Color) = "rlb_thick_polygon_outline";
+    /// Draws a filled circle at an integer center.
+    priv fn circle_at(x: i32, y: i32, radius: f32, color: Color) = "rlb_circle_at";
+    /// Draws a thin circle at an integer center.
+    priv fn circle_outline_at(x: i32, y: i32, radius: f32, color: Color) = "rlb_circle_outline_at";
+    /// Draws a ring between the radius and the radius minus thickness.
+    priv fn thick_circle_outline(center: Vector2, radius: f32, thickness: f32, color: Color) = "rlb_thick_circle_outline";
+    /// Interpolates from the center to the circumference.
+    priv fn circle_gradient(center: Vector2, radius: f32, inner: Color, outer: Color) = "rlb_circle_gradient";
+    /// Fills an ellipse at an integer center.
+    priv fn ellipse_at(x: i32, y: i32, rx: f32, ry: f32, color: Color) = "rlb_ellipse_at";
+    /// Outlines an ellipse at an integer center.
+    priv fn ellipse_outline_at(x: i32, y: i32, rx: f32, ry: f32, color: Color) = "rlb_ellipse_outline_at";
+    /// Draws an elliptical border with signed thickness.
+    priv fn thick_ellipse_outline(center: Vector2, rx: f32, ry: f32,
+                                  thickness: f32, color: Color) = "rlb_thick_ellipse_outline";
+    /// Fills a circular sector between two angles in degrees.
+    priv fn sector(center: Vector2, radius: f32, start: f32, end: f32, segments: i32, color: Color) = "rlb_sector";
+    /// Draws a thin arc and its radial edges.
+    priv fn sector_outline(center: Vector2, radius: f32, start: f32, end: f32,
+                           segments: i32, color: Color) = "rlb_sector_outline";
+    /// Draws a sector border with signed thickness.
+    priv fn thick_sector_outline(center: Vector2, radius: f32, start: f32, end: f32,
+                                 segments: i32, thickness: f32, color: Color) = "rlb_thick_sector_outline";
+    /// Fills an annular sector.
+    priv fn ring(center: Vector2, inner: f32, outer: f32, start: f32, end: f32,
+                 segments: i32, color: Color) = "rlb_ring";
+    /// Outlines an annular sector with native lines.
+    priv fn ring_outline(center: Vector2, inner: f32, outer: f32, start: f32, end: f32,
+                         segments: i32, color: Color) = "rlb_ring_outline";
+    /// Draws the inner, outer and radial borders of an annular sector.
+    priv fn thick_ring_outline(center: Vector2, inner: f32, outer: f32, start: f32, end: f32,
+                               segments: i32, thickness: f32, color: Color) = "rlb_thick_ring_outline";
+    /// Joins consecutive pairs in a borrowed path.
+    priv fn spline_linear(@ptr points: [Vector2], count: i32, thickness: f32, color: Color) = "rlb_spline_linear";
+    /// Draws overlapping four-point B-spline spans with round end caps.
+    priv fn spline_basis(@ptr points: [Vector2], count: i32, thickness: f32, color: Color) = "rlb_spline_basis";
+    /// Interpolates the interior points of a borrowed path.
+    priv fn spline_catmull_rom(@ptr points: [Vector2], count: i32, thickness: f32, color: Color) = "rlb_spline_catmull_rom";
+    /// Draws complete quadratic spans with shared endpoints.
+    priv fn spline_quadratic(@ptr points: [Vector2], count: i32, thickness: f32, color: Color) = "rlb_spline_quadratic";
+    /// Draws complete cubic spans with shared endpoints.
+    priv fn spline_cubic(@ptr points: [Vector2], count: i32, thickness: f32, color: Color) = "rlb_spline_cubic";
+    /// Draws one straight spline segment.
+    priv fn segment_linear(a: Vector2, b: Vector2, thickness: f32, color: Color) = "rlb_segment_linear";
+    /// Draws one B-spline span without end caps.
+    priv fn segment_basis(a: Vector2, b: Vector2, c: Vector2, d: Vector2,
+                          thickness: f32, color: Color) = "rlb_segment_basis";
+    /// Draws the span between the two middle points without end caps.
+    priv fn segment_catmull_rom(a: Vector2, b: Vector2, c: Vector2, d: Vector2,
+                                thickness: f32, color: Color) = "rlb_segment_catmull_rom";
+    /// Draws one quadratic Bézier with control point b.
+    priv fn segment_quadratic(a: Vector2, b: Vector2, c: Vector2, thickness: f32, color: Color) = "rlb_segment_quadratic";
+    /// Draws one cubic Bézier with control points b and c.
+    priv fn segment_cubic(a: Vector2, b: Vector2, c: Vector2, d: Vector2,
+                          thickness: f32, color: Color) = "rlb_segment_cubic";
+    /// Measures a borrowed string using DrawText's size and spacing. Reports an unavailable font.
+    priv fn measure_text(text: std.ffi.CStr, size: i32, mut dimensions: Vector2) -> bool = "rlb_measure_text";
+    /// Draws a borrowed C string and returns false if the default font texture is missing.
+    priv fn text(text: std.ffi.CStr, x: i32, y: i32, size: i32, color: Color) -> bool = "rlb_text";
+}
+
+pub extern service Collision {
+    /// Tests transformed triangles and returns the closest finite hit.
+    priv fn ray_mesh(ray: Ray, mesh: NativeMesh, transform: Matrix, mut out: RayHit) -> bool = "rlb_mesh_hit";
+    /// Compares two spheres including contact.
+    priv fn spheres(ax: f32, ay: f32, az: f32, ar: f32, bx: f32, by: f32, bz: f32, br: f32) -> bool = "rlb_spheres_f32";
+    /// Compares three pairs of inclusive intervals.
+    priv fn boxes(x: f32, y: f32, z: f32, max_x: f32, max_y: f32, max_z: f32, b: BoundingBox) -> bool = "rlb_boxes_f32";
+    /// Compares the closest box point with the sphere radius.
+    priv fn box_sphere(box: BoundingBox, x: f32, y: f32, z: f32, radius: f32) -> bool = "rlb_box_sphere";
+    /// Checks the normalized ray against an axis-aligned box.
+    priv fn ray_box(ray: Ray, box: BoundingBox, mut out: RayHit) -> bool = "rlb_ray_box";
+    /// Checks the normalized ray against a positive-radius sphere.
+    priv fn ray_sphere(ray: Ray, x: f32, y: f32, z: f32, radius: f32, mut out: RayHit) -> bool = "rlb_ray_sphere";
+    /// Intersects the normalized ray with both sides of a triangle.
+    priv fn ray_triangle(ray: Ray, a: Vector3, b: Vector3, c: Vector3, mut out: RayHit) -> bool = "rlb_ray_triangle";
+    /// Intersects two triangles sharing the second and fourth vertices.
+    priv fn ray_quad(ray: Ray, a: Vector3, b: Vector3, c: Vector3, d: Vector3, mut out: RayHit) -> bool = "rlb_ray_quad";
+    /// Tests the rectangle's half-open bounds.
+    priv fn point_rect(px: f32, py: f32, x: f32, y: f32, width: f32, height: f32) -> bool = "rlb_point_rect_f32";
+    /// Tests squared distance against the squared radius.
+    priv fn point_circle(px: f32, py: f32, cx: f32, cy: f32, radius: f32) -> bool = "rlb_point_circle_f32";
+    /// Tests whether all three barycentric coordinates are strictly positive.
+    priv fn point_triangle(px: f32, py: f32, ax: f32, ay: f32,
+                           bx: f32, by: f32, cx: f32, cy: f32) -> bool = "rlb_point_triangle_f32";
+    /// Counts edge crossings in a borrowed polygon with a checked vertex count.
+    priv fn point_polygon(x: f32, y: f32, @ptr points: [Vector2], count: i32) -> bool = "rlb_point_polygon_f32";
+    /// Compares opposing edges on both axes.
+    priv fn rects(ax: f32, ay: f32, aw: f32, ah: f32,
+                  bx: f32, by: f32, bw: f32, bh: f32) -> bool = "rlb_rects_f32";
+    /// Copies the overlap or the all-zero rectangle.
+    priv fn rect_intersection(ax: f32, ay: f32, aw: f32, ah: f32,
+                              bx: f32, by: f32, bw: f32, bh: f32, mut overlap: Rectangle) = "rlb_rect_intersection_f32";
+    /// Tests the squared sum of radii against the squared center distance.
+    priv fn circles(ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32) -> bool = "rlb_circles_f32";
+    /// Tests the sides and corners of a rectangle against a circle.
+    priv fn circle_rect(cx: f32, cy: f32, radius: f32,
+                        x: f32, y: f32, width: f32, height: f32) -> bool = "rlb_circle_rect_f32";
+    /// Writes the intersection point only on success.
+    priv fn segments(ax: f32, ay: f32, bx: f32, by: f32,
+                     cx: f32, cy: f32, dx: f32, dy: f32, mut point: Vector2) -> bool = "rlb_segments_f32";
+    /// Tests the point against a segment using an integer pixel threshold.
+    priv fn point_segment(px: f32, py: f32, ax: f32, ay: f32,
+                          bx: f32, by: f32, threshold: i32) -> bool = "rlb_point_segment_f32";
+    /// Tests the nearest point on the segment against the circle.
+    priv fn circle_segment(cx: f32, cy: f32, radius: f32,
+                           ax: f32, ay: f32, bx: f32, by: f32) -> bool = "rlb_circle_segment_f32";
+}
+
+pub extern service Images {
+    /// Creates guarded glyphs and a separately owned CPU atlas without a renderer.
+    priv fn font_prepare(mut font: NativeFont, mut atlas: NativeImage, data: [u8], size: i32,
+                         points: [i32], mode: i32) -> i32 = "rlb_font_prepare";
+    /// Parses a color-keyed sprite font, leaving the source image intact.
+    priv fn font_bitmap(mut font: NativeFont, mut atlas: NativeImage, source: NativeImage,
+                        key: Color, first: i32) -> i32 = "rlb_font_bitmap";
+    /// Frees the guarded glyphs and rectangles, never the independent atlas.
+    priv fn font_data_close(font: NativeFont) = "rlb_font_data_close";
+    /// Copies the resolved glyph metadata without exposing its image pointer.
+    priv fn font_glyph(font: NativeFont, codepoint: i32, mut glyph: Glyph) = "rlb_font_glyph";
+    /// Measures UTF-8 without requiring a graphics device.
+    priv fn font_measure(font: NativeFont, text: std.ffi.CStr, style: TextStyle) -> Vector2 = "rlb_font_measure";
+    /// Measures a borrowed slice of Unicode scalars without re-encoding.
+    priv fn font_measure_points(font: NativeFont, points: [i32], style: TextStyle) -> Vector2 = "rlb_font_measure_points";
+    /// Rasterizes glyphs at their baked size into an independent image.
+    priv fn font_image(font: NativeFont, text: std.ffi.CStr, spacing: i32, color: Color,
+                       mut out: NativeImage) -> i32 = "rlb_font_image";
+    /// Frees a validated owner, including every level or animation frame.
+    priv fn close(image: NativeImage) = "rlb_image_close";
+    /// Checks the encoded input and returns a new owner and frame count.
+    priv fn decode(mut out: NativeImage, data: [u8], animated: bool, file: bool,
+                   mut frames: i32) -> i32 = "rlb_image_decode";
+    /// Checks the raw layout and returns the exact number of bytes in a single level.
+    priv fn raw_size(w: i32, h: i32, format: i32, mut size: u64) -> i32 = "rlb_image_raw_size";
+    /// Reads a validated raw region with no row padding.
+    priv fn raw(mut out: NativeImage, data: [u8], w: i32, h: i32, format: i32) -> i32 = "rlb_image_raw_level";
+    /// Encodes a PNG or C array into temporary native storage.
+    priv fn encode(image: NativeImage, kind: i32, name: std.ffi.CStr,
+                   mut out: EncodedAsset) -> i32 = "rlb_image_encode";
+    /// Copies and frees the encoded bytes exactly once.
+    priv fn take(buffer: EncodedAsset, mut out: [u8]) = "rlb_image_take";
+    /// Copies a checked color slice.
+    priv fn from_colors(mut out: NativeImage, width: i32, height: i32,
+                        pixels: [Color]) -> i32 = "rlb_image_from_colors";
+    /// Copies a whole image or one previously checked animation frame.
+    priv fn duplicate(image: NativeImage, mut out: NativeImage, frame: i32) -> i32 = "rlb_image_copy";
+    /// Copies a selected mipmap level.
+    priv fn level(image: NativeImage, mut out: NativeImage, index: i32) -> i32 = "rlb_image_level";
+    /// Copies a contained region.
+    priv fn sub_image(image: NativeImage, mut out: NativeImage, x: i32, y: i32, width: i32,
+                      height: i32) -> i32 = "rlb_image_region";
+    /// Copies a stored channel, checking its index against the native layout.
+    priv fn channel(image: NativeImage, mut out: NativeImage, index: i32) -> i32 = "rlb_image_channel";
+    /// Copies decoded RGBA pixels.
+    priv fn read(image: NativeImage, mut pixels: [Color]) -> i32 = "rlb_image_read";
+    /// Copies native bytes of level zero.
+    priv fn bytes(image: NativeImage, mut bytes: [u8]) -> i32 = "rlb_image_bytes";
+    /// Copies a bounded native palette.
+    priv fn palette(image: NativeImage, mut colors: [Color], mut count: i32) -> i32 = "rlb_image_palette";
+    /// Reads a previously checked pixel.
+    priv fn color(image: NativeImage, x: i32, y: i32) -> Color = "rlb_image_color";
+    /// Scans for the bounds of visible pixels.
+    priv fn border(image: NativeImage, threshold: f32, mut rect: Rectangle) -> i32 = "rlb_image_border";
+    /// Creates a solid RGBA8 image.
+    priv fn solid(mut out: NativeImage, width: i32, height: i32, color: Color) -> i32 = "rlb_image_solid";
+    /// Generates a linear gradient in degrees.
+    priv fn gradient(mut out: NativeImage, width: i32, height: i32, direction: i32, start: Color,
+                     end: Color) -> i32 = "rlb_image_gradient";
+    /// Generates a circular gradient from the center to the shorter edge.
+    priv fn radial(mut out: NativeImage, width: i32, height: i32, density: f32, inner: Color,
+                   outer: Color, square: bool) -> i32 = "rlb_image_radial";
+    /// Generates alternating checks of positive pixel size with the first color at top left.
+    priv fn checked(mut out: NativeImage, width: i32, height: i32, cell_width: i32, cell_height: i32,
+                    first: Color, second: Color) -> i32 = "rlb_image_checked";
+    /// Generates binary noise using raylib’s shared random sequence.
+    priv fn white_noise(mut out: NativeImage, width: i32, height: i32, factor: f32) -> i32 = "rlb_image_white_noise";
+    /// Generates cellular noise using raylib’s shared random sequence.
+    priv fn cellular(mut out: NativeImage, width: i32, height: i32, tile_size: i32) -> i32 = "rlb_image_cellular";
+    /// Generates deterministic fractal Perlin noise.
+    priv fn perlin(mut out: NativeImage, width: i32, height: i32, offset_x: i32, offset_y: i32,
+                   scale: f32) -> i32 = "rlb_image_perlin";
+    /// Copies a terminated string into a grayscale level.
+    priv fn text_bytes(mut out: NativeImage, width: i32, height: i32,
+                       text: std.ffi.CStr) -> i32 = "rlb_image_text_bytes";
+    /// Converts the base level to one of the seven writable integer layouts.
+    priv fn format(mut image: NativeImage, format: i32) -> i32 = "rlb_image_format";
+    /// Pads the bottom and right edges to powers of two or fails if the new dimensions exceed the image limits.
+    priv fn pot(mut image: NativeImage, fill: Color) -> i32 = "rlb_image_pot";
+    /// Keeps a nonempty rectangle fully inside the base image. Outside rectangles fail without clipping.
+    priv fn crop(mut image: NativeImage, x: i32, y: i32, width: i32, height: i32) -> i32 = "rlb_image_crop";
+    /// Crops to alpha strictly above a threshold in 0..1. Leaves an entirely transparent image intact.
+    priv fn alpha_crop(mut image: NativeImage, threshold: f32) -> i32 = "rlb_image_alpha_crop";
+    /// Replaces colors whose stored alpha is at or below a threshold in 0..1.
+    priv fn alpha_clear(mut image: NativeImage, color: Color, threshold: f32) -> i32 = "rlb_image_alpha_clear";
+    /// Replaces alpha with the luminance of a same-sized borrowed mask.
+    priv fn mask(mut image: NativeImage, mask: NativeImage) -> i32 = "rlb_image_mask";
+    /// Multiplies RGB channels by their own alpha, preserving the original storage format.
+    priv fn premultiply(mut image: NativeImage) -> i32 = "rlb_image_premultiply";
+    /// Applies raylib’s Gaussian approximation. Radius must be positive and fit both dimensions.
+    priv fn blur(mut image: NativeImage, radius: i32) -> i32 = "rlb_image_blur";
+    /// Convolves RGBA with a nonempty square, row-major kernel, repeating edge pixels.
+    priv fn convolve(mut image: NativeImage, kernel: [f32]) -> i32 = "rlb_image_convolve";
+    /// Resamples to the given dimensions. Select nearest for pixel art or filtered for smooth scaling.
+    priv fn resize(mut image: NativeImage, width: i32, height: i32, nearest: bool) -> i32 = "rlb_image_resize";
+    /// Changes the canvas size and places the old top left at (x, y), filling uncovered pixels.
+    priv fn canvas(mut image: NativeImage, width: i32, height: i32, x: i32, y: i32,
+                   fill: Color) -> i32 = "rlb_image_canvas";
+    /// Generates all smaller levels through 1×1. Calling again without editing does nothing.
+    priv fn mipmaps(mut image: NativeImage) -> i32 = "rlb_image_mipmaps";
+    /// Applies error diffusion into Rgb565, Rgba5551 or Rgba4444. Other targets fail.
+    priv fn dither(mut image: NativeImage, format: i32) -> i32 = "rlb_image_dither";
+    /// Exchanges the top and bottom rows without changing format.
+    priv fn flip_vertical(mut image: NativeImage) -> i32 = "rlb_image_flip_vertical";
+    /// Exchanges the left and right columns without changing format.
+    priv fn flip_horizontal(mut image: NativeImage) -> i32 = "rlb_image_flip_horizontal";
+    /// Rotates exactly 90 degrees clockwise without interpolation.
+    priv fn rotate_cw(mut image: NativeImage) -> i32 = "rlb_image_rotate_cw";
+    /// Rotates exactly 90 degrees counterclockwise without interpolation.
+    priv fn rotate_ccw(mut image: NativeImage) -> i32 = "rlb_image_rotate_ccw";
+    /// Rotates clockwise with bilinear sampling into a resized canvas. Packed colors expand to RGBA8.
+    priv fn rotate(mut image: NativeImage, degrees: i32) -> i32 = "rlb_image_rotate";
+    /// Multiplies each channel by the corresponding tint channel.
+    priv fn tint(mut image: NativeImage, color: Color) -> i32 = "rlb_image_tint";
+    /// Inverts the three color channels without changing alpha.
+    priv fn invert(mut image: NativeImage) -> i32 = "rlb_image_invert";
+    /// Converts to grayscale and drops alpha.
+    priv fn grayscale(mut image: NativeImage) -> i32 = "rlb_image_grayscale";
+    /// Adjusts image contrast by an integer from -100 through 100.
+    priv fn contrast(mut image: NativeImage, amount: i32) -> i32 = "rlb_image_contrast";
+    /// Offsets RGB by an integer from -255 through 255. Raylib maps negative results to 1.
+    priv fn brightness(mut image: NativeImage, amount: i32) -> i32 = "rlb_image_brightness";
+    /// Replaces exact RGBA matches. Some alpha-bearing layouts expand to RGBA8.
+    priv fn replace(mut image: NativeImage, before: Color, after: Color) -> i32 = "rlb_image_replace";
+    /// Replaces every pixel in the base level. Drawing discards derived mipmaps.
+    priv fn clear(mut image: NativeImage, color: Color) = "rlb_image_clear";
+    /// Writes an integer pixel. Outside coordinates are clipped.
+    priv fn draw_pixel_at(mut image: NativeImage, x: i32, y: i32, color: Color) = "rlb_image_draw_pixel_at";
+    /// Truncates the coordinates toward zero and writes one pixel.
+    priv fn draw_pixel(mut image: NativeImage, position: Vector2, color: Color) = "rlb_image_draw_pixel";
+    /// Rasterizes a one-pixel line between integer endpoints.
+    priv fn draw_line_at(mut image: NativeImage, x1: i32, y1: i32, x2: i32, y2: i32,
+                         color: Color) = "rlb_image_draw_line_at";
+    /// Draws a thin line using raylib’s rounded vector endpoints.
+    priv fn draw_line(mut image: NativeImage, start: Vector2, end: Vector2, color: Color) = "rlb_image_draw_line";
+    /// Draws parallel strokes for a line 1 to 16,384 pixels wide.
+    priv fn draw_thick_line(mut image: NativeImage, start: Vector2, end: Vector2, thickness: i32,
+                            color: Color) = "rlb_image_draw_thick_line";
+    /// Connects at least two borrowed vertices without closing the path.
+    priv fn draw_line_strip(mut image: NativeImage, points: [Vector2], color: Color) = "rlb_image_draw_line_strip";
+    /// Fills a triangle of either winding.
+    priv fn draw_triangle(mut image: NativeImage, a: Vector2, b: Vector2, c: Vector2,
+                          color: Color) = "rlb_image_draw_triangle";
+    /// Interpolates the vertex colors of a nondegenerate triangle.
+    priv fn draw_triangle_gradient(mut image: NativeImage, a: Vector2, b: Vector2, c: Vector2,
+                                   first: Color, second: Color, third: Color) = "rlb_image_draw_triangle_gradient";
+    /// Outlines a triangle with thin lines.
+    priv fn draw_triangle_outline(mut image: NativeImage, a: Vector2, b: Vector2, c: Vector2,
+                                  color: Color) = "rlb_image_draw_triangle_outline";
+    /// Draws a triangle fan from at least three vertices in -8,192..16,384.
+    priv fn draw_triangle_fan(mut image: NativeImage, points: [Vector2], color: Color) = "rlb_image_draw_triangle_fan";
+    /// Draws a triangle strip from at least three vertices in -8,192..16,384.
+    priv fn draw_triangle_strip(mut image: NativeImage, points: [Vector2],
+                                color: Color) = "rlb_image_draw_triangle_strip";
+    /// Fills a positive integer rectangle clipped to the image.
+    priv fn draw_rectangle_at(mut image: NativeImage, x: i32, y: i32, width: i32, height: i32,
+                              color: Color) = "rlb_image_draw_rectangle_at";
+    /// Fills a rectangle at a position with a vector size.
+    priv fn draw_sized_rectangle(mut image: NativeImage, position: Vector2, size: Vector2,
+                                 color: Color) = "rlb_image_draw_sized_rectangle";
+    /// Fills a rectangle at least one pixel wide and high.
+    priv fn draw_rectangle(mut image: NativeImage, rect: Rectangle, color: Color) = "rlb_image_draw_rectangle";
+    /// Rotates a rectangle clockwise in degrees about an offset from its top left.
+    priv fn draw_rotated_rectangle(mut image: NativeImage, rect: Rectangle, origin: Vector2,
+                                   rotation: f32, color: Color) = "rlb_image_draw_rotated_rectangle";
+    /// Outlines a positive integer rectangle with a one-pixel border.
+    priv fn draw_rectangle_outline_at(mut image: NativeImage, x: i32, y: i32, width: i32,
+                                      height: i32, color: Color) = "rlb_image_draw_rectangle_outline_at";
+    /// Outlines a rectangle inward with a positive integer thickness.
+    priv fn draw_rectangle_outline(mut image: NativeImage, rect: Rectangle, thickness: i32,
+                                   color: Color) = "rlb_image_draw_rectangle_outline";
+    /// Fills a rectangle from four colors ordered down the left edge then up the right.
+    priv fn draw_rectangle_gradient(mut image: NativeImage, rect: Rectangle, top_left: Color,
+                                    bottom_left: Color, bottom_right: Color, top_right: Color) = "rlb_image_draw_rectangle_gradient";
+    /// Fills a circle with an integer center and nonnegative radius.
+    priv fn draw_circle_at(mut image: NativeImage, x: i32, y: i32, radius: i32,
+                           color: Color) = "rlb_image_draw_circle_at";
+    /// Fills a circle with a truncated center and nonnegative radius.
+    priv fn draw_circle(mut image: NativeImage, center: Vector2, radius: i32, color: Color) = "rlb_image_draw_circle";
+    /// Outlines a circle with an integer center and nonnegative radius.
+    priv fn draw_circle_outline_at(mut image: NativeImage, x: i32, y: i32, radius: i32,
+                                   color: Color) = "rlb_image_draw_circle_outline_at";
+    /// Outlines a circle with a truncated center and nonnegative radius.
+    priv fn draw_circle_outline(mut image: NativeImage, center: Vector2, radius: i32,
+                                color: Color) = "rlb_image_draw_circle_outline";
+    /// Fills a circle with a radial gradient sampled at pixel centers.
+    priv fn draw_circle_gradient(mut image: NativeImage, center: Vector2, radius: f32, inner: Color,
+                                 outer: Color) = "rlb_image_draw_circle_gradient";
+    /// Blends an unscaled base level.
+    priv fn blit(mut dst: NativeImage, src: NativeImage, x: i32, y: i32, tint: Color) -> i32 = "rlb_image_blit";
+    /// Blends a contained portion of the source.
+    priv fn blit_part(mut dst: NativeImage, src: NativeImage, part: ClipRect, x: i32, y: i32,
+                      tint: Color) -> i32 = "rlb_image_blit_part";
+    /// Resizes a contained portion before blending into the destination.
+    priv fn blit_scaled(mut dst: NativeImage, src: NativeImage, part: ClipRect, target: ClipRect,
+                        tint: Color) -> i32 = "rlb_image_blit_scaled";
+    /// Rotates and scales a borrowed base level.
+    priv fn transform(mut dst: NativeImage, src: NativeImage, position: Vector2, rotation: f32,
+                      scale: f32, tint: Color) -> i32 = "rlb_image_transform";
+    /// Flushes submitted geometry and captures the current render target.
+    priv fn capture(mut out: NativeImage) -> i32 = "rlb_image_capture";
+    /// Rasterizes the default font after checking both intermediate and final sizes.
+    priv fn text(mut out: NativeImage, text: std.ffi.CStr, size: i32, spacing: i32, color: Color,
+                 custom: bool) -> i32 = "rlb_image_text";
+    /// Draws with the default font into a CPU image.
+    priv fn label(mut dst: NativeImage, text: std.ffi.CStr, x: i32, y: i32, size: i32, spacing: i32,
+                  color: Color, custom: bool) -> i32 = "rlb_image_label";
+}
+
+pub extern service Diagnostics {
+    /// Copies one queued message and its metadata. Returns false when the queue is empty.
+    priv fn next(mut info: LogInfo, mut bytes: [u8], mut lost: u32) -> bool = "rlb_next_log";
+}
+
+pub service WorkingDirectory {}
+pub layer WorkingDirectory.Live: WorkingDirectory {}
+pub service RandomSeed {}
+pub layer RandomSeed.Live: RandomSeed {}
+pub service Screenshots {}
+pub layer Screenshots.Live: Screenshots {}
+
+pub bundle Desktop = {
+    WindowHost, Clipboard, Timing, Input, Graphics, Collision, CameraMath, SplineMath, ColorMath, Images, Meshes, Diagnostics,
+    WorkingDirectory.Live, RandomSeed.Live, Screenshots.Live
+}
+
+pub bundle Headless = {
+    FramebufferHost, Timing, Graphics, Collision, CameraMath, SplineMath, ColorMath, Images, Meshes, Diagnostics,
+    WorkingDirectory.Live, RandomSeed.Live
+}
+
+pub extern service Waves {
+    /// Decodes a borrowed, bounded buffer into independently allocated PCM.
+    priv fn decode(mut out: NativeWave, bytes: [u8]) -> i32 = "rlb_wave_decode";
+    /// Copies complete frames from a validated float slice.
+    priv fn make(mut out: NativeWave, rate: u32, channels: u32, samples: [f32]) -> i32 = "rlb_wave_samples_new";
+    /// Releases native PCM storage.
+    priv fn close(wave: NativeWave) = "rlb_wave_close";
+    /// Allocates another PCM owner.
+    priv fn duplicate(wave: NativeWave, mut out: NativeWave) -> i32 = "rlb_wave_copy";
+    /// Replaces the owned allocation with a nonempty frame range.
+    priv fn crop(mut wave: NativeWave, start: i32, end: i32) -> i32 = "rlb_wave_crop";
+    /// Converts the current PCM format, preserving the original on failure.
+    priv fn convert(mut wave: NativeWave, rate: u32, bits: u32, channels: u32) -> i32 = "rlb_wave_format";
+    /// Copies normalized floats to a caller-owned slice.
+    priv fn samples(wave: NativeWave, mut out: [f32]) -> i32 = "rlb_wave_samples";
+    /// Captures the WAV or source exporter into an owned byte buffer.
+    priv fn encode(wave: NativeWave, name: std.ffi.CStr, mut out: EncodedWave) -> i32 = "rlb_wave_encode";
+    /// Copies the completed export and releases temporary storage.
+    priv fn take(encoded: EncodedWave, mut out: [u8]) = "rlb_wave_take";
+}
+
+pub extern service Playback {
+    /// Initializes the process-wide mixer using the selected device family.
+    priv fn open(silent: bool, mut rate: u32) -> i32 = "rlb_audio_open";
+    /// Joins the device thread and releases the mixer.
+    priv fn close() = "rlb_audio_close";
+    /// Checks process-wide mixer readiness.
+    priv fn ready() -> bool = "IsAudioDeviceReady";
+    /// Installs or removes the mixed-output peak collector.
+    priv fn meter(enabled: bool) -> i32 = "rlb_audio_meter";
+    /// Copies and resets stereo maxima under the mixer lock.
+    priv fn peaks(mut out: StereoPeaks) = "rlb_audio_peaks";
+    /// Installs or removes a fixed stereo-to-mono processor before panning.
+    priv fn mono(stream: NativeStream, enabled: bool) -> i32 = "rlb_audio_mono";
+    /// Reads master gain from miniaudio.
+    priv fn volume() -> f32 = "GetMasterVolume";
+    /// Sets master gain on the device.
+    priv fn set_volume(value: f32) = "SetMasterVolume";
+    /// Changes the requested size of future stream halves.
+    priv fn buffer_size(frames: i32) = "SetAudioStreamBufferSizeDefault";
+    /// Converts a wave to a mixer-owned sound.
+    priv fn sound(wave: NativeWave, mut out: NativeSound) -> i32 = "rlb_sound_new";
+    /// Allocates another mixer cursor borrowing an existing sound.
+    priv fn sound_alias(sound: NativeSound, mut out: NativeSound) -> i32 = "rlb_sound_alias";
+    /// Stops and releases an owning sound.
+    priv fn sound_close(sound: NativeSound) = "rlb_sound_close";
+    /// Releases an alias without freeing shared PCM.
+    priv fn alias_close(sound: NativeSound) = "rlb_alias_close";
+    /// Checks stereo data before stopping and replacing sample storage.
+    priv fn sound_update(mut sound: NativeSound, data: [f32]) -> i32 = "rlb_sound_update";
+    /// Copies encoded bytes and creates a streaming decoder.
+    priv fn music(mut out: NativeMusic, bytes: [u8]) -> i32 = "rlb_music_open";
+    /// Releases the decoder and its retained input.
+    priv fn music_close(music: NativeMusic) = "rlb_music_close";
+    /// Refills available halves and reports decoder or allocation failure.
+    priv fn music_update(music: NativeMusic) -> i32 = "rlb_music_update";
+    /// Repositions a started decoder and invalidates both queued blocks.
+    priv fn music_seek(music: NativeMusic, seconds: f32) -> i32 = "rlb_music_seek";
+    /// Reads total duration in seconds.
+    priv fn music_length(music: NativeMusic) -> f32 = "rlb_music_length";
+    /// Reads the current position under the mixer lock.
+    priv fn music_time(music: NativeMusic) -> f32 = "rlb_music_time";
+    /// Opens a float PCM stream and returns its actual block capacity.
+    priv fn stream(mut out: NativeStream, rate: u32, channels: u32, mut capacity: u32) -> i32 = "rlb_stream_open";
+    /// Untracks a PCM stream before releasing its buffers.
+    priv fn stream_close(stream: NativeStream) = "rlb_stream_close";
+    /// Reads the free block flags under the mixer lock.
+    priv fn stream_processed(stream: NativeStream) -> bool = "rlb_stream_processed";
+    /// Fills one available half from a checked float slice.
+    priv fn stream_update(stream: NativeStream, data: [f32]) -> i32 = "rlb_stream_update";
+    /// Starts or restarts this voice without changing any aliases.
+    priv fn sound_play(voice: NativeSound) = "rlb_sound_play";
+    /// Pauses playback without discarding the current position.
+    priv fn sound_pause(voice: NativeSound) = "rlb_sound_pause";
+    /// Resumes a paused voice. Does not restart a stopped voice.
+    priv fn sound_resume(voice: NativeSound) = "rlb_sound_resume";
+    /// Stops and rewinds playback, discarding queued data.
+    priv fn sound_stop(voice: NativeSound) = "rlb_sound_stop";
+    /// Returns true only while playing and not paused.
+    priv fn sound_playing(voice: NativeSound) -> bool = "rlb_sound_playing";
+    /// Sets gain from zero (silent) to one (full volume).
+    priv fn sound_volume(voice: NativeSound, value: f32) = "rlb_sound_volume";
+    /// Sets a playback speed multiplier between 0.25 and 4, changing pitch and speed together.
+    priv fn sound_pitch(voice: NativeSound, value: f32) = "rlb_sound_pitch";
+    /// Sets stereo pan from -1 (left) through zero (center) to 1 (right).
+    priv fn sound_pan(voice: NativeSound, value: f32) = "rlb_sound_pan";
+    /// Rewinds and starts playback. Call `update` immediately and once per frame.
+    priv fn music_play(voice: NativeMusic) = "rlb_music_play";
+    /// Pauses playback without discarding the current position.
+    priv fn music_pause(voice: NativeMusic) = "rlb_music_pause";
+    /// Resumes a paused voice. Does not restart a stopped voice.
+    priv fn music_resume(voice: NativeMusic) = "rlb_music_resume";
+    /// Stops and rewinds playback, discarding queued data.
+    priv fn music_stop(voice: NativeMusic) = "rlb_music_stop";
+    /// Returns true only while playing and not paused.
+    priv fn music_playing(voice: NativeMusic) -> bool = "rlb_music_playing";
+    /// Sets gain from zero (silent) to one (full volume).
+    priv fn music_volume(voice: NativeMusic, value: f32) = "rlb_music_volume";
+    /// Sets a playback speed multiplier between 0.25 and 4, changing pitch and speed together.
+    priv fn music_pitch(voice: NativeMusic, value: f32) = "rlb_music_pitch";
+    /// Sets stereo pan from -1 (left) through zero (center) to 1 (right).
+    priv fn music_pan(voice: NativeMusic, value: f32) = "rlb_music_pan";
+    /// Starts playback with two empty buffers, discarding any queued data. Refill with `update`.
+    priv fn stream_play(voice: NativeStream) = "rlb_stream_play";
+    /// Pauses playback without discarding the current position.
+    priv fn stream_pause(voice: NativeStream) = "rlb_stream_pause";
+    /// Resumes a paused voice. Does not restart a stopped voice.
+    priv fn stream_resume(voice: NativeStream) = "rlb_stream_resume";
+    /// Stops and rewinds playback, discarding queued data.
+    priv fn stream_stop(voice: NativeStream) = "rlb_stream_stop";
+    /// Returns true only while playing and not paused.
+    priv fn stream_playing(voice: NativeStream) -> bool = "rlb_stream_playing";
+    /// Sets gain from zero (silent) to one (full volume).
+    priv fn stream_volume(voice: NativeStream, value: f32) = "rlb_stream_volume";
+    /// Sets a playback speed multiplier between 0.25 and 4, changing pitch and speed together.
+    priv fn stream_pitch(voice: NativeStream, value: f32) = "rlb_stream_pitch";
+    /// Sets stereo pan from -1 (left) through zero (center) to 1 (right).
+    priv fn stream_pan(voice: NativeStream, value: f32) = "rlb_stream_pan";
+}
+
+pub bundle Audio = { Waves, Playback }

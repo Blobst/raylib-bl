@@ -1,0 +1,124 @@
+namespace examples.camera_lab
+
+const INK: raylib.Color = raylib.Color { r: 18, g: 25, b: 42 }
+const PAPER: raylib.Color = raylib.Color { r: 235, g: 240, b: 244 }
+const GRID: raylib.Color = raylib.Color { r: 216, g: 225, b: 232 }
+const CORAL: raylib.Color = raylib.Color { r: 242, g: 91, b: 76 }
+const TEAL: raylib.Color = raylib.Color { r: 0, g: 164, b: 143 }
+const BLUE: raylib.Color = raylib.Color { r: 54, g: 115, b: 221 }
+const PANEL: raylib.ClipRect = raylib.ClipRect { x: 32, y: 80, width: 832, height: 368 }
+
+/// Places the central station at the center of the map panel.
+priv fn home() -> raylib.Camera2D {
+    raylib.Camera2D { offset: raylib.Vector2 { x: 448.0, y: 264.0 } }
+}
+
+/// Builds a point in map coordinates.
+priv fn point(x: f32, y: f32) -> raylib.Vector2 {
+    raylib.Vector2 { x, y }
+}
+
+/// Pans with the pointer and keeps the same world point under it while zooming.
+priv fn navigate(mut camera: raylib.Camera2D, window: raylib.Window)
+    needs { raylib.Input, raylib.Timing, raylib.CameraMath } fails { raylib.Camera2D.Error } {
+    if window.is_key_pressed(.R) { camera = home(); return }
+    let turn = 70.0 * window.frame_time()
+    if window.is_key_down(.Q) { camera.rotation -= turn }
+    if window.is_key_down(.E) { camera.rotation += turn }
+
+    let mouse = window.mouse_position()
+    if mouse.x < PANEL.x.to_f32() || mouse.x >= (PANEL.x + PANEL.width).to_f32() ||
+       mouse.y < PANEL.y.to_f32() || mouse.y >= (PANEL.y + PANEL.height).to_f32() { return }
+    let wheel = window.mouse_wheel().y
+    let dragging = window.is_mouse_button_down(.Left)
+    if !dragging && wheel == 0.0 { return }
+    let delta = if dragging { window.mouse_delta() } else { point(0.0, 0.0) }
+    let anchor = camera.screen_to_world(point(mouse.x - delta.x, mouse.y - delta.y))?
+    camera.zoom = std.num.clamp(camera.zoom * (1.0 + 0.125 * wheel), 0.5, 4.0)
+    let after = camera.screen_to_world(mouse)?
+    camera.target.x += anchor.x - after.x
+    camera.target.y += anchor.y - after.y
+}
+
+/// Connects the stations with a colored line and rounded bends.
+priv fn route(frame: raylib.Frame, stops: [raylib.Vector2], color: raylib.Color) needs { raylib.Graphics } {
+    for i in 1..stops.len() {
+        frame.draw_thick_line(raylib.Segment { start: stops[i - 1], end: stops[i] }, 10.0, color)
+    }
+    for stop in stops {
+        frame.draw_circle(stop, 7.0, color)
+        frame.draw_circle(stop, 3.0, raylib.WHITE)
+    }
+}
+
+/// Draws the grid, routes and transfer station in world coordinates.
+priv fn map(frame: raylib.Frame) needs { raylib.Graphics } {
+    let p = -960.0f32
+    while p <= 960.0 {
+        frame.draw_line(raylib.Segment { start: point(p, -960.0), end: point(p, 960.0) }, GRID)
+        frame.draw_line(raylib.Segment { start: point(-960.0, p), end: point(960.0, p) }, GRID)
+        p += 40.0
+    }
+    route(frame, [point(-320.0, 100.0), point(-200.0, 100.0), point(-100.0, 0.0),
+                  point(0.0, 0.0), point(120.0, 0.0), point(220.0, -100.0), point(320.0, -100.0)], CORAL)
+    route(frame, [point(-320.0, -100.0), point(-100.0, -100.0), point(0.0, 0.0),
+                  point(100.0, 100.0), point(200.0, 100.0), point(320.0, 100.0)], TEAL)
+    route(frame, [point(80.0, -140.0), point(0.0, -60.0), point(0.0, 0.0),
+                  point(0.0, 60.0), point(-80.0, 140.0)], BLUE)
+    frame.draw_circle(point(0.0, 0.0), 14.0, INK)
+    frame.draw_circle(point(0.0, 0.0), 9.0, raylib.WHITE)
+}
+
+/// Keeps each label upright and at the same font size as the map turns and zooms.
+priv fn label(frame: raylib.Frame, camera: raylib.Camera2D, stop: raylib.Vector2, name: str)
+    needs { raylib.CameraMath, raylib.Graphics, raylib.Diagnostics }
+    fails { raylib.Camera2D.Error, raylib.Frame.TextError, std.Malformed } {
+    let screen = camera.world_to_screen(stop)?
+    let size = frame.measure_text(name, 20)?
+    let x = screen.x - size.x * 0.5
+    let y = screen.y - 14.0 * camera.zoom - size.y - 2.0
+    if x + size.x <= PANEL.x.to_f32() || x >= (PANEL.x + PANEL.width).to_f32() ||
+       y + size.y <= PANEL.y.to_f32() || y >= (PANEL.y + PANEL.height).to_f32() { return }
+    frame.draw_rectangle(raylib.Rectangle { x: x - 4.0, y: y - 2.0, width: size.x + 8.0, height: size.y + 4.0 }, PAPER)
+    frame.draw_text(name, x.to_i32(), y.to_i32(), 20, INK)?
+}
+
+/// Holds the camera and the fixed-size labels inside a screen-space clip.
+priv fn draw_map(frame: raylib.Frame, camera: raylib.Camera2D)
+    needs { raylib.CameraMath, raylib.Graphics, raylib.Diagnostics }
+    fails { raylib.Camera2D.Error, raylib.Frame.TextError, std.Malformed } {
+    frame.with_clip(PANEL) { panel =>
+        panel.clear(PAPER)
+        panel.with_camera(camera) { world => map(world) }?
+        label(panel, camera, point(0.0, 0.0), "Central")?
+        label(panel, camera, point(-320.0, -100.0), "Garden")?
+        label(panel, camera, point(320.0, -100.0), "Beacon")?
+        label(panel, camera, point(-320.0, 100.0), "Harbor")?
+        label(panel, camera, point(320.0, 100.0), "Market")?
+    }?
+}
+
+/// Explores a transit map with a clipped camera and a fixed control strip.
+pub fn main() fails { raylib.Window.OpenError, std.Malformed, raylib.Frame.TextError,
+                      raylib.Frame.ScreenshotError, raylib.Camera2D.Error } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • camera lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let camera = home()
+        while !window.should_close() {
+            navigate(mut camera, window)?
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            frame.clear(INK)
+            draw_map(frame, camera)?
+            frame.draw_text("Camera lab", 32, 22, 36, raylib.WHITE)?
+            let zoom = (camera.zoom * 100.0).to_i32()
+            frame.draw_text("ZOOM   $zoom%", 726, 30, 20, raylib.SKYBLUE)?
+            frame.draw_text("Drag   Pan", 32, 485, 20, raylib.SKYBLUE)?
+            frame.draw_text("Wheel   Zoom", 235, 485, 20, raylib.WHITE)?
+            frame.draw_text("Q / E   Rotate", 460, 485, 20, raylib.SKYBLUE)?
+            frame.draw_text("R   Reset", 752, 485, 20, raylib.WHITE)?
+        }
+    }
+}

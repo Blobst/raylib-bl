@@ -1,0 +1,75 @@
+namespace raylib
+
+test "stopping a paused alias cancels resume without stopping its source" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(16000, 1, Vec.filled(32000, 0.0f32))?
+        let sound = device.take_wave(move wave)?
+        defer Sound.close(move sound)
+        let alias = sound.alias()?
+        defer SoundAlias.close(move alias)
+        sound.play()
+        alias.sound().play()
+        alias.sound().pause()
+        alias.sound().stop()
+        alias.sound().resume()
+        assert !alias.sound().is_playing()
+        assert sound.is_playing()
+    }
+}
+
+test "sound update stops a paused source and accepts the exact stereo count" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(16000, 1, [0.0f32; 256])?
+        let sound = device.take_wave(move wave)?
+        defer Sound.close(move sound)
+        let n = sound.frame_count().to_u64() * 2
+        sound.play()
+        sound.pause()
+        sound.update(Vec.filled(n, 0.0f32))?
+        sound.resume()
+        assert !sound.is_playing()
+    }
+}
+
+test "short sound updates fail instead of reading beyond the slice" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(48000, 2, [0.0f32; 64])?
+        let sound = device.take_wave(move wave)?
+        defer Sound.close(move sound)
+        let result = try sound.update([0.0, 0.0])
+        assert result is .Err(.InvalidArgument)
+    }
+}
+
+test "sound loads through the supplied filesystem" {
+    provide { Audio, std.sys.MemFs } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(device.sample_rate(), 1, [0.0f32; 31])?
+        defer Wave.close(move wave)
+        wave.save_wav("test.wav")?
+        let sound = device.load_sound("test.wav")?
+        defer Sound.close(move sound)
+        assert sound.frame_count() == 31
+    }
+}
+
+test "pan endpoints are inclusive but values beyond them are rejected" {
+    provide { Audio } {
+        let device = AudioDevice.open_silent()?
+        defer AudioDevice.close(move device)
+        let wave = Wave.from_samples(16000, 1, [0.0f32; 64])?
+        let sound = device.take_wave(move wave)?
+        defer Sound.close(move sound)
+        sound.set_pan(-1.0)?
+        sound.set_pan(1.0)?
+        let result = try sound.set_pan(1.1)
+        assert result is .Err(.InvalidArgument)
+    }
+}

@@ -1,0 +1,48 @@
+namespace raylib
+
+test "primary mouse buttons use GLFW ordering" {
+    assert mouse_button_code(.Left) == 0
+    assert mouse_button_code(.Right) == 1
+    assert mouse_button_code(.Middle) == 2
+}
+
+test "extra buttons end at raylib's back button" {
+    assert mouse_button_code(.Side) == 3
+    assert mouse_button_code(.Extra) == 4
+    assert mouse_button_code(.Forward) == 5
+    assert mouse_button_code(.Back) == 6
+}
+
+test "zero and negative mouse scales can freeze and reverse axes" {
+    check_mouse_scale(0.0, -2.25)?
+}
+
+test "a non-finite horizontal mouse scale is rejected" {
+    let result = try check_mouse_scale(std.f32.NAN, 1.0)
+    assert result is .Err(Window.InvalidMouseScale {})
+}
+
+test "a non-finite vertical mouse scale is rejected" {
+    let result = try check_mouse_scale(1.0, std.f32.INFINITY)
+    assert result is .Err(Window.InvalidMouseScale {})
+}
+
+test "an unsupported physical pointer move is distinct from a GLFW error" {
+    let result = try check_mouse_position(-1)
+    assert result is .Err(.Unsupported)
+}
+
+test "a pointer coordinate outside the X11 protocol range is rejected" {
+    let result = try check_mouse_position(-2)
+    assert result is .Err(.OutOfRange)
+}
+
+test "a silently ignored pointer move is reported as unfocused" {
+    let result = try check_mouse_position(-3)
+    assert result is .Err(.NotFocused)
+}
+
+test "a pointer move preserves a native platform failure" {
+    let result = try check_mouse_position(65544)
+    assert result is .Err(.Glfw(.PlatformError))
+}

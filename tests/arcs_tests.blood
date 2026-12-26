@@ -1,0 +1,67 @@
+namespace raylib
+
+test "a default arc delegates a full turn to automatic subdivision" {
+    let arc = Arc {}
+    assert arc.end_angle - arc.start_angle == 360.0 && arc_segments(arc, 32.0) == .Some(0)
+}
+
+test "an arc with equal angles has no geometry" {
+    assert arc_segments(Arc { start_angle: 360.0 }, 32.0) is .None
+}
+
+test "a full turn lost to floating point rounding has no representable step" {
+    let arc = Arc { start_angle: 1.0e20, end_angle: 2.0e20 }
+    assert arc_segments(arc, 32.0) is .None
+}
+
+test "nonfinite angle differences never reach native segment conversion" {
+    let arc = Arc { start_angle: -std.f32.MAX, end_angle: std.f32.MAX }
+    assert arc_segments(arc, 32.0) is .None
+}
+
+test "reversed quarter turns retain an explicit single segment" {
+    let arc = Arc { start_angle: 120.0, end_angle: 30.0, segments: 1 }
+    assert arc_segments(arc, 0.125) == .Some(1)
+}
+
+test "tiny radii fall back when the requested count would trigger automatic subdivision" {
+    assert arc_segments(Arc { segments: 3 }, 0.25) == .Some(4)
+}
+
+test "automatic subpixel circles avoid half-turn steps in their outlines" {
+    assert arc_segments(Arc {}, 0.5) == .Some(4)
+}
+
+test "a very large radius does not divide by a zero arc angle" {
+    assert arc_segments(Arc {}, 16777216.0) == .Some(36)
+}
+
+test "ring subdivision uses the larger radius even if it was supplied first" {
+    assert ring_segments(Arc {}, 20.0, 0.125) == .Some(0)
+}
+
+test "invalid ring radii are rejected before the native swap" {
+    assert ring_segments(Arc {}, std.f32.NAN, 20.0) is .None
+}
+
+test "narrow ring caps use fewer steps to prevent index overflow" {
+    assert capped_segments(Arc { end_angle: 0.000001 }, 65535) == .Some(33)
+}
+
+test "a ring cap narrower than one representable step is skipped" {
+    assert capped_segments(Arc { end_angle: 0.00000001 }, 0) is .None
+}
+
+test "the shorter side determines the corner radius for automatic subdivision" {
+    let rect = Rectangle { x: 1.0, y: 2.0, width: 1024.0, height: 2.0 }
+    assert corner_segments(rect, 0.25, 0) == 4
+}
+
+test "a nonfinite width cannot enter the corner angle calculation" {
+    let rect = Rectangle { x: 1.0, y: 2.0, width: std.f32.NAN, height: 2.0 }
+    assert !valid_corners(rect, 1.0)
+}
+
+test "square corner truncation admits only the negative signed limit" {
+    assert fits_coordinate(-2147483648.0) && !fits_coordinate(2147483648.0)
+}

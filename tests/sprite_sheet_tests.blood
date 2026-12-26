@@ -1,0 +1,46 @@
+namespace raylib
+
+test "sprite frames advance across columns before moving down a row" {
+    let sheet = SpriteSheet.grid(Size { width: 33, height: 10 }, 3, 2)?
+    let cell = sheet.frame(4)?
+    assert cell.x == 11.0 && cell.y == 5.0 && cell.width == 11.0 && cell.height == 5.0
+}
+
+test "a frame past the sheet is not silently wrapped" {
+    let sheet = SpriteSheet.grid(Size { width: 18, height: 10 }, 3, 2)?
+    let result = try sheet.frame(sheet.frame_count())
+    assert result is .Err(.OutOfBounds)
+}
+
+test "a negative frame index is outside the sheet" {
+    let sheet = SpriteSheet.grid(Size { width: 7, height: 8 }, 1, 1)?
+    let result = try sheet.frame(-1)
+    assert result is .Err(.OutOfBounds)
+}
+
+test "looping a sheet wraps on the first tick after its final cell" {
+    let sheet = SpriteSheet.grid(Size { width: 18, height: 10 }, 3, 2)?
+    let cell = sheet.looping_frame(6)
+    assert cell.x == 0.0 && cell.y == 0.0
+}
+
+test "looping reduces a large tick before narrowing to a frame index" {
+    let sheet = SpriteSheet.grid(Size { width: 18, height: 10 }, 3, 2)?
+    let cell = sheet.looping_frame(18446744073709551615u64)
+    assert cell.x == 0.0 && cell.y == 5.0
+}
+
+test "a grid rejects a partial final column" {
+    let result = try SpriteSheet.grid(Size { width: 19, height: 10 }, 3, 2)
+    assert result is .Err(.InvalidSize)
+}
+
+test "a grid rejects a zero row count before division" {
+    let result = try SpriteSheet.grid(Size { width: 18, height: 10 }, 3, 0)
+    assert result is .Err(.InvalidSize)
+}
+
+test "a grid cannot overflow the signed frame count" {
+    let result = try SpriteSheet.grid(Size { width: 65536, height: 65536 }, 65536, 65536)
+    assert result is .Err(.TooLarge)
+}

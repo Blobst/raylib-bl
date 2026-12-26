@@ -1,0 +1,85 @@
+namespace raylib
+
+/// Creates a solid RGBA8 image.
+/// All image constructors require positive sides up to 16,384, at most 16,777,216 pixels,
+/// and can fail with `Allocation`. Close the result with `Image.close`.
+pub fn Image.solid(width: i32, height: i32, color: Color) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.solid(mut raw, width, height, color))?
+    Image { raw }
+}
+
+/// Generates a linear gradient in degrees.
+/// Zero runs top to bottom; 90 runs left to right. Both sides must be at least two pixels.
+pub fn Image.linear_gradient(width: i32, height: i32, direction: i32, start: Color, end: Color) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.gradient(mut raw, width, height, direction, start, end))?
+    Image { raw }
+}
+
+/// Generates a circular gradient from the center to the shorter edge.
+/// Density is the solid inner fraction, from zero up to but excluding one.
+pub fn Image.radial_gradient(width: i32, height: i32, density: f32, inner: Color, outer: Color) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.radial(mut raw, width, height, density, inner, outer, false))?
+    Image { raw }
+}
+
+/// Generates a gradient from the center toward the four edges.
+/// Density is the solid inner fraction, from zero up to but excluding one.
+pub fn Image.square_gradient(width: i32, height: i32, density: f32, inner: Color, outer: Color) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.radial(mut raw, width, height, density, inner, outer, true))?
+    Image { raw }
+}
+
+/// Generates alternating checks of positive pixel size with the first color at top left.
+pub fn Image.checkerboard(width: i32, height: i32, cell_width: i32, cell_height: i32, first: Color, second: Color) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.checked(mut raw, width, height, cell_width, cell_height, first, second))?
+    Image { raw }
+}
+
+/// Generates binary noise using raylib’s shared random sequence.
+/// The white fraction must be in 0..1 and is truncated to whole percent.
+pub fn Image.white_noise(width: i32, height: i32, factor: f32) -> Image
+    needs { Images, RandomSeed } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.white_noise(mut raw, width, height, factor))?
+    Image { raw }
+}
+
+/// Generates cellular noise using raylib’s shared random sequence.
+/// The tile size must be positive and no greater than either side.
+pub fn Image.cellular(width: i32, height: i32, tile_size: i32) -> Image
+    needs { Images, RandomSeed } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.cellular(mut raw, width, height, tile_size))?
+    Image { raw }
+}
+
+/// Generates deterministic fractal Perlin noise.
+/// Requires a positive, finite scale and offsets small enough for all six octaves.
+pub fn Image.perlin(width: i32, height: i32, offset_x: i32, offset_y: i32, scale: f32) -> Image
+    needs { Images } fails { Image.Error } {
+    let raw = NativeImage {}
+    check_image(Images.perlin(mut raw, width, height, offset_x, offset_y, scale))?
+    Image { raw }
+}
+
+/// Packs UTF-8 bytes as grayscale samples, truncating or zero-padding to fit.
+/// This does not draw glyphs. Embedded NUL fails with `std.Malformed`.
+pub fn Image.text_bytes(width: i32, height: i32, text: str) -> Image
+    needs { Images } fails { Image.Error, std.Malformed } {
+    if text.len() > 2147483647 { fail .TooLarge }
+    let raw = NativeImage {}
+    provide { std.mem.Arena } {
+        check_image(Images.text_bytes(mut raw, width, height, std.ffi.CStr.from_str(text)?))?
+    }
+    Image { raw }
+}

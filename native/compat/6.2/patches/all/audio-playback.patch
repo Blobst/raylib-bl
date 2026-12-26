@@ -1,0 +1,25 @@
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -667,4 +667,7 @@
+     {
+         ma_mutex_lock(&AUDIO.System.lock);
++        // A fresh play must not start with samples from the previous position.
++        ma_data_converter_reset(&buffer->converter);
++        buffer->converterResidualCount = 0;
+         buffer->playing = true;
+         buffer->paused = false;
+@@ -1883,4 +1886,7 @@
+ 
+     ma_mutex_lock(&AUDIO.System.lock);
++    music.stream.buffer->frameCursorPos = 0;
++    music.stream.buffer->converterResidualCount = 0;
++    ma_data_converter_reset(&music.stream.buffer->converter);
+     music.stream.buffer->framesProcessed = positionInFrames;
+     music.stream.buffer->isSubBufferProcessed[0] = true;
+@@ -2713,5 +2719,5 @@
+     if (buffer != NULL)
+     {
+-        if (IsAudioBufferPlayingInLockedState(buffer))
++        if (buffer->playing) // Stop must also rewind a paused buffer.
+         {
+             buffer->playing = false;

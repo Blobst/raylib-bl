@@ -1,0 +1,63 @@
+--- a/src/external/glfw/src/wl_window.c
++++ b/src/external/glfw/src/wl_window.c
+@@ -2192,23 +2192,16 @@
+     if (i == _glfw.wl.offerCount)
+         return;
+ 
+-    if (surface && wl_proxy_get_tag((struct wl_proxy*) surface) == &_glfw.wl.tag)
+-    {
+-        _GLFWwindow* window = wl_surface_get_user_data(surface);
+-        if (window->wl.surface == surface)
+-        {
+-            if (_glfw.wl.offers[i].text_uri_list)
+-            {
+-                _glfw.wl.dragOffer = offer;
+-                _glfw.wl.dragFocus = window;
+-                _glfw.wl.dragSerial = serial;
+-
+-                wl_data_offer_accept(offer, serial, "text/uri-list");
+-            }
+-        }
+-    }
+-
+-    if (!_glfw.wl.dragOffer)
++    // raylib-bl: the single window also receives offers on libdecor subsurfaces.
++    // Rejecting the decoration can cancel a drag crossing into the content on Mutter.
++    if (surface && _glfw.windowListHead && _glfw.wl.offers[i].text_uri_list)
++    {
++        _glfw.wl.dragOffer = offer;
++        _glfw.wl.dragFocus = _glfw.windowListHead;
++        _glfw.wl.dragSerial = serial;
++        wl_data_offer_accept(offer, serial, "text/uri-list");
++    }
++    else
+     {
+         wl_data_offer_accept(offer, serial, NULL);
+         wl_data_offer_destroy(offer);
+@@ -2243,23 +2236,9 @@
+     if (!_glfw.wl.dragOffer)
+         return;
+ 
+-    char* string = readDataOfferAsString(_glfw.wl.dragOffer, "text/uri-list");
+-    if (string)
+-    {
+-        int count;
+-        char** paths = _glfwParseUriList(string, &count);
+-        if (paths)
+-        {
+-            _glfwInputDrop(_glfw.wl.dragFocus, count, (const char**) paths);
+-
+-            for (int i = 0; i < count; i++)
+-                _glfw_free(paths[i]);
+-
+-            _glfw_free(paths);
+-        }
+-
+-        _glfw_free(string);
+-    }
++    // raylib-bl: retain the bounded byte stream before GLFW decodes it as C strings.
++    extern void rlb_wayland_drop(void);
++    rlb_wayland_drop();
+ }
+ 
+ static void dataDeviceHandleSelection(void* userData,

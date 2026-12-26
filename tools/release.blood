@@ -1,0 +1,90 @@
+namespace tools
+
+/// Accepts canonical decimal components without signs, whitespace or leading zeros.
+priv fn version_number(part: str) -> bool {
+    if part.is_empty() || (part.len() > 1 && part.starts_with("0")) { return false }
+    for i in 0..part.len() {
+        if !std.text.is_ascii_digit(part.byte(i)) { return false }
+    }
+    true
+}
+
+/// Restricts artifact names and tags to stable versions or numbered release candidates.
+priv fn release_version(version: str) -> bool {
+    let parts = version.split("-rc.")
+    if parts.len() == 2 {
+        if !version_number(parts[1]) || parts[1] == "0" { return false }
+    } else if parts.len() != 1 { return false }
+    let numbers = parts[0].split(".")
+    numbers.len() == 3 && version_number(numbers[0]) && version_number(numbers[1]) && version_number(numbers[2])
+}
+
+/// Extracts one current release, including its subsections but no earlier versions.
+priv fn release_section(changelog: str, version: str) -> str fails { Rejected } {
+    let sections = changelog.split("\n## ")
+    let body = ""
+    for i in 1..sections.len() {
+        let entry = split_field(sections[i], "\n")?
+        if entry.before != version && !entry.before.starts_with("$version — ") { continue }
+        require(i == 1, "Expected $version exactly once as the newest changelog entry")?
+        body = entry.after.trim()
+    }
+    require(!body.is_empty(), "Missing release notes for $version")?
+    move body
+}
+
+/// Points repository links at the tested commit, not the mutable default branch.
+priv fn release_links(body: str, base: str) -> str {
+    let parts = body.split("](")
+    let text = parts[0].clone()
+    for i in 1..parts.len() {
+        let link = parts[i]
+        text.push("](")
+        if !link.starts_with("https://") && !link.starts_with("http://") && !link.starts_with("#") {
+            text.push("$base/")
+        }
+        text.push(link)
+    }
+    move text
+}
+
+/// Packages a clean HEAD. A local preview uses the revision directly; a release must
+/// also resolve the public tag to that same commit and install from the real Git URL.
+priv fn prepare_release(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Rejected } {
+    let revision = run(["git", "rev-parse", "--verify", "HEAD"])?.trim()
+    let _ = run(["git", "diff", "--quiet", revision.clone(), "--"])
+        ?? fail Rejected { message: "Release inputs must match the committed revision" }
+    let version = wrapper_version(std.sys.Fs.read_text("package.blood")?)?
+    require(release_version(version), "Invalid release version: $version")?
+    let tag = "v$version"
+    let remote = args.len() == 4
+    if remote { require(args[2] == tag, "Expected tag $tag, got ${args[2]}")? }
+    let web = if remote { args[3] } else { "https://github.com/Firgeis/raylib-bl" }
+    let source = if remote { "$web.git" } else { "file://${std.sys.Fs.resolve(".")?}" }
+    let candidate = Candidate {
+        source, revision: revision.clone(), upstream: std.sys.Fs.resolve(args[1])?,
+        tag: if remote { .Some(tag.clone()) } else { .None }
+    }
+    let body = release_section(std.sys.Fs.read_text("CHANGELOG.md")?, version)?
+    let notes = release_links(body, "$web/blob/$revision")
+    notes.push("\n\n### Install\n\n```sh\nblood pkg add $web.git --name raylib --tag $tag --allow-ffi --caps Fs\n```\n")
+    notes.push("\n[Build the native archive]($web/blob/$revision/README.md#use-in-your-project) after fetching the package.\n")
+    let temp = std.r#test.TempDir.with_prefix("raylib-release")?
+    defer std.r#test.TempDir.close(move temp)?
+    let prefix = "raylib-bl-$version"
+    let tar = temp.join("$prefix.tar")?
+    let archive = "$tar.gz"
+    let _ = run(["git", "-c", "tar.umask=0022", "archive", "--format=tar", "--prefix=$prefix/", "--output=$tar", revision.clone()])?
+    let _ = run(["gzip", "-n", tar])?
+    verify_consumers(archive, prefix, candidate)?
+    let bytes = std.sys.Fs.read(archive)?
+    let digest = std.enc.hex_32(std.crypto.sha256(bytes))
+    let out = ".native/release"
+    std.sys.Fs.make_dir_all(out)?
+    std.sys.Fs.write_atomic("$out/$prefix.tar.gz", bytes)?
+    std.sys.Fs.write_atomic("$out/SHA256SUMS", "$digest  $prefix.tar.gz\n")?
+    std.sys.Fs.write_atomic("$out/notes.md", notes)?
+    let _ = run_at(out, ["sha256sum", "-c", "SHA256SUMS"])?
+    report("Verified $out/$prefix.tar.gz ($digest)\n")?
+}

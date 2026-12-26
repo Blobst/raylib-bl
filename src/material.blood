@@ -1,0 +1,106 @@
+namespace raylib
+
+pub struct Material {
+    pub tint: Color = WHITE
+    pub shader: Option<view Shader> = .None
+    pub diffuse: Option<view Texture> = .None
+    pub specular: Option<view Texture> = .None
+    pub normal: Option<view Texture> = .None
+    pub roughness: Option<view Texture> = .None
+    pub occlusion: Option<view Texture> = .None
+    pub emission: Option<view Texture> = .None
+    pub height: Option<view Texture> = .None
+    pub cubemap: Option<view Cubemap> = .None
+    pub irradiance: Option<view Cubemap> = .None
+    pub prefilter: Option<view Cubemap> = .None
+    pub brdf: Option<view Texture> = .None
+}
+
+@repr(C)
+priv struct NativeMaterial {
+    shader: NativeShader = NativeShader {}
+    maps: [NativeTexture; 11] = [NativeTexture {}; 11]
+    tint: Color = WHITE
+}
+
+@derive(Copy, Eq)
+pub enum Material.Error {
+    RenderAttachment, UnsupportedMap, SamplerConflict, InvalidShader, InvalidTransform, TooLarge, Allocation, Device, Unknown(i32)
+}
+
+/// Rejects bottom-up attachments instead of changing a mesh's shared UVs.
+priv fn material_texture(map: Option<view Texture>) -> NativeTexture fails { Material.Error } {
+    if map is .Some(texture) {
+        if texture.inverted { fail .RenderAttachment }
+        return texture.raw
+    }
+    NativeTexture {}
+}
+
+/// Copies only the renderer descriptors, in raylib's MaterialMapIndex order.
+priv fn material_descriptor(material: Material) -> NativeMaterial fails { Material.Error } {
+    let raw = NativeMaterial { tint: material.tint }
+    if material.shader is .Some(shader) { raw.shader = shader.raw }
+    raw.maps[0] = material_texture(material.diffuse)?
+    raw.maps[1] = material_texture(material.specular)?
+    raw.maps[2] = material_texture(material.normal)?
+    raw.maps[3] = material_texture(material.roughness)?
+    raw.maps[4] = material_texture(material.occlusion)?
+    raw.maps[5] = material_texture(material.emission)?
+    raw.maps[6] = material_texture(material.height)?
+    if material.cubemap is .Some(cube) { raw.maps[7] = cube.raw }
+    if material.irradiance is .Some(cube) { raw.maps[8] = cube.raw }
+    if material.prefilter is .Some(cube) { raw.maps[9] = cube.raw }
+    raw.maps[10] = material_texture(material.brdf)?
+    raw
+}
+
+/// Reports invalid material bindings separately from renderer failures.
+priv fn check_material(code: i32) fails { Material.Error } {
+    match code {
+        0 => (), 2 => fail .TooLarge, 3 => fail .Allocation, 11 => fail .Device,
+        14 => fail .UnsupportedMap, 15 => fail .SamplerConflict, 16 => fail .InvalidShader,
+        17 => fail .InvalidTransform, n => fail .Unknown(n),
+    }
+}
+
+/// Compiles an unlit instancing program for `Material.shader`. It samples the diffuse map
+/// and multiplies by the material tint. Compile once and defer `Shader.close(move shader)`.
+/// The software renderer returns `Unsupported`; omit the shader there.
+pub fn TextureDevice.instance_shader(device: TextureDevice) -> Shader from { device }
+    needs { Graphics, Diagnostics } fails { Shader.Error, std.Malformed } {
+    device.shader(r#"#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in mat4 instanceTransform;
+uniform mat4 mvp;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+void main() {
+    fragTexCoord = vertexTexCoord;
+    fragColor = vec4(1.0);
+    gl_Position = mvp * instanceTransform * vec4(vertexPosition, 1.0);
+}
+"#, "")?
+}
+
+/// Draws an uploaded mesh using the material's borrowed shader or the active shader.
+/// The default diffuse map is white. Additional maps require matching active samplers
+/// `texture1` through `texture10` (samplerCube for 7–9, sampler2D otherwise). Software supports
+/// diffuse and tint only. Render attachments and conflicting scoped samplers fail. The material
+/// borrows every resource; close the textures and shader after their last use, not the material.
+pub fn Scene3D.draw_material(scene: Scene3D, uploaded: GpuMesh, transform: Matrix, material: Material)
+    needs { Graphics, Diagnostics } fails { Material.Error } {
+    scene.draw_instances(uploaded, [transform], material)?
+}
+
+/// Draws a mesh at up to 1,048,576 finite transforms. An empty slice does nothing.
+/// With an active `in mat4 instanceTransform` at raylib's location 9, OpenGL submits one
+/// instanced draw using a temporary transform buffer. Otherwise each transform draws separately,
+/// including on software. The slice is borrowed only for this call. Validation of transforms and
+/// map bindings precedes submission. Device failure does not undo an earlier draw.
+pub fn Scene3D.draw_instances(scene: Scene3D, uploaded: GpuMesh, transforms: [Matrix], material: Material)
+    needs { Graphics, Diagnostics } fails { Material.Error } {
+    if transforms.len() == 0 { return }
+    check_material(Graphics.mesh_instances(uploaded.geometry.raw, transforms, material_descriptor(material)?))?
+}

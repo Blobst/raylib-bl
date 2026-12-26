@@ -1,0 +1,93 @@
+namespace raylib
+
+@derive(Copy, Eq)
+pub enum AudioError {
+    Allocation, Decode, UnsupportedFormat, TooLarge, InvalidArgument, AlreadyOpen, Device,
+    WrongThread, BufferFull, Encode, InvalidPosition, NotStarted, Unknown(i32)
+}
+
+pub linear struct AudioDevice { priv rate: u32 }
+
+@repr(C) @derive(Copy)
+priv struct NativeStream {
+    buffer: u64 = 0
+    processor: u64 = 0
+    rate: u32 = 0
+    bits: u32 = 0
+    channels: u32 = 0
+}
+
+/// Translates native errors while preserving unrecognized codes.
+priv fn check_audio(status: i32) fails { AudioError } {
+    match status {
+        0 => (), 1 => fail .Allocation, 2 => fail .Decode, 3 => fail .UnsupportedFormat,
+        4 => fail .TooLarge, 5 => fail .InvalidArgument, 6 => fail .AlreadyOpen,
+        7 => fail .Device, 8 => fail .WrongThread, 9 => fail .BufferFull,
+        10 => fail .Encode, 11 => fail .InvalidPosition, 12 => fail .NotStarted, n => fail .Unknown(n),
+    }
+}
+
+/// Opens a single device and captures its actual mixer rate after initialization.
+priv fn open_audio(silent: bool) -> AudioDevice needs { Playback } fails { AudioError } {
+    let rate = 0u32
+    check_audio(Playback.open(silent, mut rate))?
+    AudioDevice { rate }
+}
+
+/// Starts the default PulseAudio or ALSA playback device on the main thread, without a window.
+/// Fails for a second device or if initialization fails. Close after releasing all voices.
+pub fn AudioDevice.open() -> AudioDevice needs { Playback } fails { AudioError } { open_audio(false)? }
+
+/// Runs the real mixer against miniaudio's null output only, without probing physical devices.
+/// Shares the main-thread and single-device requirements of `AudioDevice.open`.
+pub fn AudioDevice.open_silent() -> AudioDevice needs { Playback } fails { AudioError } { open_audio(true)? }
+
+/// Stops and joins the mixer thread. A subsequent open starts with the default stream size.
+pub fn AudioDevice.close(move device: AudioDevice) needs { Playback } {
+    let AudioDevice { rate } = move device
+    Playback.close()
+}
+
+/// Checks whether the process has an initialized mixer, including a silent one.
+pub fn AudioDevice.is_open() -> bool needs { Playback } { Playback.ready() }
+
+/// Returns the stereo mixer rate used by uploaded sounds.
+pub fn AudioDevice.sample_rate(device: AudioDevice) -> u32 { device.rate }
+
+/// Reads the current device's master gain.
+pub fn AudioDevice.volume(device: AudioDevice) -> f32 needs { Playback } { Playback.volume() }
+
+/// Requires a finite gain, pan or pitch inside its supported interval.
+priv fn audio_factor(value: f32, low: f32, high: f32) fails { AudioError } {
+    if !value.is_finite() || value < low || value > high { fail .InvalidArgument }
+}
+
+/// Sets master gain from zero (silent) to one (full volume).
+pub fn AudioDevice.set_volume(device: AudioDevice, value: f32) needs { Playback } fails { AudioError } {
+    audio_factor(value, 0.0, 1.0)?
+    Playback.set_volume(value)
+}
+
+/// Requests 1–1,048,576 frames per half-buffer for future PCM streams and music, or zero for automatic sizing.
+/// The actual capacity is at least one device period. Existing buffers do not change.
+pub fn AudioDevice.set_stream_buffer_size(device: AudioDevice, frames: i32) needs { Playback } fails { AudioError } {
+    if frames < 0 || frames > 1048576 { fail .InvalidArgument }
+    Playback.buffer_size(frames)
+}
+
+@repr(C) @derive(Copy)
+pub struct StereoPeaks { pub left: f32 = 0.0, pub right: f32 = 0.0 }
+
+/// Enables a native peak meter for all voices, or disables it and clears its readings.
+/// Disabled by default. Enabling may fail to allocate the processor. No Blood code runs on the device thread.
+pub fn AudioDevice.set_meter_enabled(device: AudioDevice, enabled: bool) needs { Playback } fails { AudioError } {
+    check_audio(Playback.meter(enabled))?
+}
+
+/// Reads and clears the highest absolute levels since the last read, after voice pan and gain
+/// but before master volume. Levels may exceed one. A disabled meter reports zero.
+pub fn AudioDevice.take_peaks(device: AudioDevice) -> StereoPeaks needs { Playback } {
+    let peaks = StereoPeaks {}
+    Playback.peaks(mut peaks)
+    peaks
+}

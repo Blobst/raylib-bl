@@ -1,0 +1,9 @@
+--- a/src/rlgl.h
++++ b/src/rlgl.h
+@@ -3795,4 +3795,6 @@
+     unsigned char *imgData = (unsigned char *)RL_CALLOC(width*height*4, sizeof(unsigned char));
+ 
++    if (!imgData) return NULL; // raylib-bl: Never pass a failed allocation to glReadPixels.
++
+     // NOTE: Buffer retrieved is GL_FRONT in single-buffered configurations
+     // and GL_BACK in double-buffered configurations, make sure to call it at the end of frame

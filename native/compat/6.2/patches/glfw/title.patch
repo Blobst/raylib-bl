@@ -1,0 +1,10 @@
+--- a/src/external/glfw/src/window.c
++++ b/src/external/glfw/src/window.c
+@@ -539,6 +539,7 @@
+ 
+     char* prev = window->title;
+     window->title = _glfw_strdup(title);
++    if (!window->title) { window->title = prev; return; }
+ 
+     _glfw.platform.setWindowTitle(window, title);
+     _glfw_free(prev);

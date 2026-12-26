@@ -1,0 +1,9 @@
+--- a/src/external/rlsw.h
++++ b/src/external/rlsw.h
+@@ -1476,4 +1476,6 @@
+         SW_FREE(pool->gen);
+         SW_FREE(pool->freeList);
++        // raylib-bl: swInit calls swClose on failure. Do not free these twice.
++        *pool = (sw_pool_t){ 0 };
+         return false;
+     }

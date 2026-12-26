@@ -1,0 +1,132 @@
+namespace raylib
+
+/// Returns a centered cube two world units across.
+priv fn model_cube() -> Model needs { Meshes } fails { Mesh.Error } {
+    let cube = Mesh.cube(Vector3 { x: 2.0, y: 2.0, z: 2.0 })?
+    Model.from_mesh(move cube)
+}
+
+test "model starts with a white identity placement" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        assert model.part_count() == 1 && model.material_count() == 1
+        assert model.material(0).get()?.tint == WHITE
+        assert model.part(0).get()?.transform.rows[1][1] == 1.0
+    }
+}
+
+test "model instances share geometry but not material assignments" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let index = model.add_material(ORANGE)
+        let copy = model.add_part(ModelPart { mesh: 0, material: index, transform: Matrix.identity() })?
+        assert model.mesh_count() == 1 && model.part_count() == 2
+        assert model.part(0).get()?.material == 0 && model.part(copy).get()?.material == 1
+    }
+}
+
+test "model indexes new geometry independently of repeated placements" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let _copy = model.add_part(ModelPart { mesh: 0, transform: Matrix.identity() })?
+        let plane = Mesh.plane(2.0, 3.0, 1, 1)?
+        let part = model.add_mesh(move plane)
+        assert part == 2 && model.part(part).get()?.mesh == 1
+        let .Some(geometry) = model.mesh(1) else { assert false; return }
+        assert geometry.triangle_count() == 2
+    }
+}
+
+test "model missing slots are optional" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        assert model.part(1).is_none() && model.mesh(1).is_none() && model.material(1).is_none()
+        assert model.image_bytes(0).is_none()
+    }
+}
+
+test "model rejected material change preserves the placement" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let result = try model.set_part(0, ModelPart { mesh: 0, material: 1, transform: Matrix.identity() })
+        assert result is .Err(.OutOfBounds)
+        assert model.part(0).get()?.material == 0
+    }
+}
+
+test "model invalid mesh index adds no placement" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let result = try model.add_part(ModelPart { mesh: 1, transform: Matrix.identity() })
+        assert result is .Err(.OutOfBounds)
+        assert model.part_count() == 1
+    }
+}
+
+test "model rejects projective local matrices" {
+    provide { Meshes } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let transform = Matrix.identity()
+        transform.rows[3][2] = 1.0
+        let result = try model.set_part(0, ModelPart { mesh: 0, transform })
+        assert result is .Err(.InvalidTransform)
+    }
+}
+
+test "model bounds include all rotated corners" {
+    provide { Meshes, CameraMath } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let rotate = Matrix.rotation(Vector3 { z: 1.0 }, 45.0).get()?
+        let box = model.bounds(rotate)?
+        assert (box.min.x + 1.4142136).abs() < 0.00001 && (box.max.y - 1.4142136).abs() < 0.00001
+    }
+}
+
+test "model bounds apply local translation before mirrored world scale" {
+    provide { Meshes, CameraMath } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let offset = Matrix.translation(Vector3 { x: 4.0, y: -3.0 })
+        let _other = model.add_part(ModelPart { mesh: 0, transform: offset })?
+        let box = model.bounds(Matrix.scaling(Vector3 { x: -2.0, y: 3.0, z: 1.0 }))?
+        assert box.min.x == -10.0 && box.max.x == 2.0 && box.min.y == -12.0 && box.max.y == 3.0
+    }
+}
+
+test "model bounds reject nonfinite world transforms" {
+    provide { Meshes, CameraMath } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let result = try model.bounds(Matrix.translation(Vector3 { z: std.f32.INFINITY }))
+        assert result is .Err(.InvalidTransform)
+    }
+}
+
+test "model picking selects the closest part in world space" {
+    provide { Meshes, CameraMath, Collision } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let shift = Matrix.translation(Vector3 { z: 3.0 })
+        let second = model.add_part(ModelPart { mesh: 0, transform: shift })?
+        let ray = Ray { position: Vector3 { z: 10.0 }, direction: Vector3 { z: -4.0 } }
+        let pick = ray.hit_model(model, Matrix.translation(Vector3 { z: 2.0 })).get()?
+        assert pick.part == second && pick.hit.distance == 4.0
+    }
+}
+
+test "model picking returns none on a miss" {
+    provide { Meshes, CameraMath, Collision } {
+        let model = model_cube()?
+        defer Model.close(move model)
+        let ray = Ray { position: Vector3 { x: 2.0 }, direction: Vector3 { z: 1.0 } }
+        assert ray.hit_model(model, Matrix.identity()).is_none()
+    }
+}

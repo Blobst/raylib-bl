@@ -1,0 +1,256 @@
+namespace raylib
+
+/// Builds a point in the coordinate system of the current test.
+priv fn point(x: f32, y: f32) -> Vector2 {
+    Vector2 { x, y }
+}
+
+test "rectangle includes its top left corner" {
+    provide { Collision } {
+        let rect = Rectangle { x: 1.0, y: 2.0, width: 3.0, height: 4.0 }
+        assert rect.contains(point(1.0, 2.0))
+    }
+}
+
+test "rectangle excludes its far edges" {
+    provide { Collision } {
+        let rect = Rectangle { x: 1.0, y: 2.0, width: 3.0, height: 4.0 }
+        assert !rect.contains(point(4.0, 3.0))
+        assert !rect.contains(point(2.0, 6.0))
+    }
+}
+
+test "a fractional point just inside the bottom edge is contained" {
+    provide { Collision } {
+        let rect = Rectangle { x: -2.25, y: 3.5, width: 1.5, height: 6.0 }
+        assert rect.contains(point(-1.75, 9.25))
+    }
+}
+
+test "rectangles overlap by a fraction of a pixel on both axes" {
+    provide { Collision } {
+        let a = Rectangle { x: -4.5, y: 1.25, width: 8.0, height: 2.5 }
+        let b = Rectangle { x: 3.25, y: 3.5, width: 2.0, height: 7.0 }
+        assert a.intersects(b)
+    }
+}
+
+test "a shared edge does not make rectangles intersect" {
+    provide { Collision } {
+        let a = Rectangle { x: 0.0, y: 0.0, width: 4.0, height: 2.0 }
+        assert !a.intersects(Rectangle { x: 4.0, ..a })
+    }
+}
+
+test "a zero-width rectangle can pass the opposing edge test" {
+    provide { Collision } {
+        let a = Rectangle { x: 0.0, y: 0.0, width: 4.0, height: 2.0 }
+        assert a.intersects(Rectangle { x: 1.0, width: 0.0, ..a })
+    }
+}
+
+test "an empty overlap is None" {
+    provide { Collision } {
+        let a = Rectangle { x: 0.0, y: 0.0, width: 4.0, height: 2.0 }
+        assert a.intersection(Rectangle { x: 1.0, width: 0.0, ..a }).is_none()
+    }
+}
+
+test "intersection clips both axes" {
+    provide { Collision } {
+        let a = Rectangle { x: 3.0, y: 1.0, width: 5.0, height: 6.0 }
+        let b = Rectangle { x: 1.0, y: 5.0, width: 6.0, height: 3.0 }
+        let overlap = a.intersection(b) ?? a
+        assert overlap.x == 3.0 && overlap.y == 5.0
+        assert overlap.width == 4.0 && overlap.height == 2.0
+    }
+}
+
+test "intersection preserves fractional bounds across the y axis" {
+    provide { Collision } {
+        let a = Rectangle { x: -3.5, y: 1.25, width: 6.0, height: 2.5 }
+        let b = Rectangle { x: -1.25, y: 0.5, width: 8.0, height: 2.0 }
+        let overlap = a.intersection(b) ?? a
+        assert overlap.x == -1.25 && overlap.y == 1.25
+        assert overlap.width == 3.75 && overlap.height == 1.25
+    }
+}
+
+test "a negative radius still includes the circumference" {
+    provide { Collision } {
+        let circle = Circle { center: point(1.0, 2.0), radius: -5.0 }
+        assert circle.contains(point(4.0, 6.0))
+    }
+}
+
+test "a fractional point just past a circle's left edge is outside" {
+    provide { Collision } {
+        let circle = Circle { center: point(-1.25, 3.5), radius: 2.0 }
+        assert !circle.contains(point(-3.5, 3.5))
+    }
+}
+
+test "tangent circles intersect" {
+    provide { Collision } {
+        let a = Circle { center: point(-1.25, 2.5), radius: 0.75 }
+        let b = Circle { center: point(1.75, 6.5), radius: 4.25 }
+        assert a.intersects(b)
+    }
+}
+
+test "circle radii are added before squaring" {
+    provide { Collision } {
+        let a = Circle { center: point(0.0, 0.0), radius: -2.0 }
+        let b = Circle { center: point(0.0, 2.0), radius: 3.0 }
+        assert !a.intersects(b)
+    }
+}
+
+test "circle touching a rectangle corner intersects" {
+    provide { Collision } {
+        let circle = Circle { center: point(7.0, 6.0), radius: 5.0 }
+        let rect = Rectangle { x: 0.0, y: 0.0, width: 4.0, height: 2.0 }
+        assert circle.intersects_rectangle(rect)
+    }
+}
+
+test "circle touches the left edge of a translated rectangle" {
+    provide { Collision } {
+        let circle = Circle { center: point(-4.75, 6.5), radius: 0.5 }
+        let rect = Rectangle { x: -4.25, y: 5.0, width: 2.0, height: 3.0 }
+        assert circle.intersects_rectangle(rect)
+    }
+}
+
+test "overlapping bounding boxes can miss at a rectangle corner" {
+    provide { Collision } {
+        let circle = Circle { center: point(8.0, 6.0), radius: 5.0 }
+        let rect = Rectangle { x: 0.0, y: 0.0, width: 4.0, height: 2.0 }
+        assert !circle.intersects_rectangle(rect)
+    }
+}
+
+test "circle treats a zero-length segment as a point" {
+    provide { Collision } {
+        let circle = Circle { center: point(0.0, 0.0), radius: 5.0 }
+        assert circle.intersects_segment(Segment { start: point(3.0, 4.0), end: point(3.0, 4.0) })
+    }
+}
+
+test "a circle touches the interior of a sloped segment" {
+    provide { Collision } {
+        let line = Segment { start: point(-3.5, 2.25), end: point(2.5, 10.25) }
+        let circle = Circle { center: point(1.5, 4.75), radius: 2.5 }
+        assert circle.intersects_segment(line)
+    }
+}
+
+test "a circle on the line beyond the endpoint misses the segment" {
+    provide { Collision } {
+        let circle = Circle { center: point(5.0, 0.0), radius: 1.0 }
+        assert !circle.intersects_segment(Segment { start: point(0.0, 0.0), end: point(3.0, 0.0) })
+    }
+}
+
+test "triangle containment works with clockwise vertices" {
+    provide { Collision } {
+        let triangle = Triangle { a: point(0.0, 0.0), b: point(4.0, 0.0), c: point(0.0, 4.0) }
+        assert triangle.contains(point(1.0, 1.0))
+    }
+}
+
+test "a translated triangle contains its fractional centroid" {
+    provide { Collision } {
+        let triangle = Triangle { a: point(-4.5, 2.0), b: point(1.5, 3.5), c: point(-3.0, 8.0) }
+        assert triangle.contains(point(-2.0, 4.5))
+    }
+}
+
+test "a point on a triangle edge is outside" {
+    provide { Collision } {
+        let triangle = Triangle { a: point(0.0, 0.0), b: point(0.0, 4.0), c: point(4.0, 0.0) }
+        assert !triangle.contains(point(2.0, 2.0))
+    }
+}
+
+test "a triangle with collinear vertices has no interior" {
+    provide { Collision } {
+        let triangle = Triangle { a: point(0.0, 0.0), b: point(2.0, 2.0), c: point(4.0, 4.0) }
+        assert !triangle.contains(point(1.0, 1.0))
+    }
+}
+
+test "a polygon closes its final edge implicitly" {
+    provide { Collision } {
+        let points = [point(4.0, 0.0), point(0.0, 0.0), point(0.0, 4.0), point(4.0, 4.0)]
+        assert point(2.0, 2.0).is_in_polygon(points)?
+    }
+}
+
+test "polygon contains a fractional point off the diagonal" {
+    provide { Collision } {
+        let points = [point(-2.0, 4.0), point(-1.0, 4.0), point(-2.0, 5.0)]
+        assert point(-1.75, 4.25).is_in_polygon(points)?
+    }
+}
+
+test "two points cannot enclose a polygon" {
+    provide { Collision } {
+        assert !point(1.0, 1.0).is_in_polygon([point(0.0, 0.0), point(2.0, 2.0)])?
+    }
+}
+
+test "the segment margin works along a reversed vertical axis" {
+    provide { Collision } {
+        let line = Segment { start: point(1.0, 5.0), end: point(1.0, 0.0) }
+        assert line.contains(point(2.0, 3.0), 2)
+    }
+}
+
+test "a point just inside the dominant-axis margin is on the segment" {
+    provide { Collision } {
+        let line = Segment { start: point(-2.5, 1.25), end: point(5.5, 5.25) }
+        assert line.contains(point(1.5, 5.0), 2)
+    }
+}
+
+test "a segment excludes a point exactly at the threshold" {
+    provide { Collision } {
+        let line = Segment { start: point(0.0, 1.0), end: point(5.0, 1.0) }
+        assert !line.contains(point(2.0, 3.0), 2)
+    }
+}
+
+test "the crossing of two sloped segments preserves both fractional coordinates" {
+    provide { Collision } {
+        let a = Segment { start: point(-2.75, 1.0), end: point(4.25, 4.5) }
+        let b = Segment { start: point(-0.25, 5.75), end: point(1.75, -0.25) }
+        let crossing = a.intersection(b) ?? a.start
+        assert crossing.x == 0.75 && crossing.y == 2.75
+    }
+}
+
+test "a crossing beyond either segment is excluded" {
+    provide { Collision } {
+        let a = Segment { start: point(0.0, 0.0), end: point(2.0, 0.0) }
+        let b = Segment { start: point(3.0, 1.0), end: point(3.0, -1.0) }
+        assert a.intersection(b).is_none()
+    }
+}
+
+test "nonparallel segments include a shared endpoint" {
+    provide { Collision } {
+        let a = Segment { start: point(5.0, 1.0), end: point(2.0, 1.0) }
+        let b = Segment { start: point(2.0, 1.0), end: point(2.0, 5.0) }
+        let crossing = a.intersection(b) ?? a.start
+        assert crossing.x == 2.0 && crossing.y == 1.0
+    }
+}
+
+test "collinear segments have no unique crossing" {
+    provide { Collision } {
+        let a = Segment { start: point(0.0, 1.0), end: point(5.0, 1.0) }
+        let b = Segment { start: point(2.0, 1.0), end: point(7.0, 1.0) }
+        assert a.intersection(b).is_none()
+    }
+}

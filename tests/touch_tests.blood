@@ -1,0 +1,14 @@
+namespace raylib
+
+test "a negative touch index is never passed to raylib" {
+    assert !active_touch(-1, 1)
+}
+
+test "an idle mouse position is not an active contact" {
+    assert !active_touch(0, 0)
+}
+
+test "the contact count is exclusive" {
+    assert active_touch(0, 1)
+    assert !active_touch(1, 1)
+}

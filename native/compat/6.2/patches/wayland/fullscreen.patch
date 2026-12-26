@@ -1,0 +1,41 @@
+--- a/src/external/glfw/src/wl_window.c
++++ b/src/external/glfw/src/wl_window.c
+@@ -2808,7 +2808,8 @@
+         return;
+     }
+ 
+-    if (window->monitor)
++    // raylib-bl: Changing outputs does not require leaving fullscreen in between.
++    if (window->monitor && !monitor)
+         releaseMonitor(window);
+ 
+     _glfwInputWindowMonitor(window, monitor);
+--- a/src/platforms/rcore_desktop_glfw.c
++++ b/src/platforms/rcore_desktop_glfw.c
+@@ -207,7 +207,7 @@
+ #if defined(_GLFW_X11) || defined(_GLFW_WAYLAND)
+             // NOTE: X11 requires undecorating the window before switching to
+             // fullscreen to avoid issues with framebuffer scaling
+-            glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_FALSE);
++            if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_FALSE);
+             FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
+ #endif
+             // WARNING: This function launches FramebufferSizeCallback()
+@@ -243,7 +243,7 @@
+ #if defined(_GLFW_X11) || defined(_GLFW_WAYLAND)
+         // NOTE: X11 requires restoring the decorated window after switching from
+         // fullscreen to avoid issues with framebuffer scaling
+-        glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_TRUE);
++        if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_TRUE);
+         FLAG_CLEAR(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
+ #endif
+     }
+@@ -278,7 +278,7 @@
+                 CORE.Window.previousScreen = CORE.Window.screen;
+ 
+                 // Set undecorated flag
+-                glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_FALSE);
++                if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) glfwSetWindowAttrib(platform.handle, GLFW_DECORATED, GLFW_FALSE);
+                 FLAG_SET(CORE.Window.flags, FLAG_WINDOW_UNDECORATED);
+ 
+                 // Get monitor position and size

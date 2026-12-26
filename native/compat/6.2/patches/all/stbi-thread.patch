@@ -1,0 +1,9 @@
+--- a/src/rtextures.c
++++ b/src/rtextures.c
+@@ -138,5 +138,5 @@
+     #define STBI_REALLOC RL_REALLOC
+ 
+-    #define STBI_NO_THREAD_LOCALS
++    // raylib-bl: Keep decoder error state thread-local for independent image calls.
+ 
+     #if defined(__TINYC__)

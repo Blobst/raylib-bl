@@ -1,0 +1,154 @@
+namespace examples.mesh_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 156, b: 115 }
+priv const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+priv const PANEL: raylib.ClipRect = raylib.ClipRect { x: 32, y: 80, width: 832, height: 372 }
+priv const CAMERA: raylib.Camera3D = raylib.Camera3D {
+    position: raylib.Vector3 { x: 7.0, y: 12.0, z: 20.0 }
+    target: raylib.Vector3 { y: 0.05 }
+    fovy: 12.1
+    projection: .Orthographic
+}
+
+/// Blends out to zero at the edge of the brush.
+priv fn falloff(x: f32, z: f32, radius: f32) -> f32 {
+    let weight = std.num.max(0.0, 1.0 - (x * x + z * z) / (radius * radius))
+    weight * weight
+}
+
+/// Starts with three peaks separated by a channel. The outside row stays at sea level.
+priv fn reset(mut points: [raylib.Vector3]) {
+    for i in 0..points.len() {
+        let x = (i % 65).to_f32() * 0.2 - 6.4
+        let z = (i / 65).to_f32() * 0.2 - 4.8
+        let west = 2.75 * falloff(x + 3.1, z - 0.3, 2.6) + 0.9 * falloff(x + 2.4, z - 1.4, 2.6)
+        let east = 3.15 * falloff(x - 1.1, z + 1.5, 2.55) + 2.1 * falloff(x - 3.25, z + 0.25, 2.35)
+        let hills = 0.85 * falloff(x + 1.5, z + 1.95, 2.3) + 1.15 * falloff(x - 2.1, z - 2.25, 1.9)
+        points[i] = raylib.Vector3 { x, y: west + east + hills, z }
+    }
+}
+
+/// Selects a contour band by height. Each column of the texture is a different slope shade.
+priv fn palette() -> raylib.Image needs { raylib.Images, raylib.ColorMath }
+    fails { raylib.Image.Error, raylib.Color.Error } {
+    let colors = [
+        raylib.Color { r: 38, g: 139, b: 193 }, raylib.Color { r: 59, g: 211, b: 209 }
+        raylib.Color { r: 255, g: 230, b: 158 }, raylib.Color { r: 132, g: 221, b: 139 }
+        raylib.Color { r: 44, g: 191, b: 135 }, raylib.Color { r: 31, g: 158, b: 134 }
+        raylib.Color { r: 61, g: 131, b: 146 }, raylib.Color { r: 107, g: 127, b: 172 }
+        raylib.Color { r: 164, g: 161, b: 199 }, raylib.Color { r: 212, g: 224, b: 250 }, raylib.WHITE
+    ]
+    let pixels = Vec.filled(32 * 256, raylib.BLANK)
+    for row in 0..256 {
+        let band = if row < 3 { 0u64 } else if row < 8 { 1u64 } else if row < 15 { 2u64 }
+                   else { std.num.min(10u64, 3 + (row - 15) / 25) }
+        for col in 0..32 {
+            let line = if row >= 15 && (row - 15) % 25 == 0 { 0.17f32 } else { 0.0f32 }
+            pixels[row * 32 + col] = colors[band].brightness(col.to_f32() * 0.016 - 0.29 - line)?
+        }
+    }
+    raylib.Image.from_pixels(32, 256, pixels)?
+}
+
+/// Sends positions and palette coordinates together. Only edits require new buffer contents.
+priv fn refresh(mut terrain: raylib.GpuMesh, points: [raylib.Vector3], mut uv: [raylib.Vector2])
+    needs { raylib.Graphics, raylib.Meshes, raylib.Diagnostics } fails { raylib.Mesh.Error } {
+    for i in 0..points.len() {
+        let p = points[i]
+        let slope = if i % 65 == 0 || i % 65 == 64 { 0.0f32 } else { points[i+1].y - points[i-1].y }
+        uv[i] = raylib.Vector2 { x: std.num.clamp(0.55 + 0.65 * slope, 0.02, 0.98), y: p.y / 3.6 }
+    }
+    terrain.update_positions(0, points)?
+    terrain.update_uvs(0, uv)?
+}
+
+/// Moves the terrain within one brush radius, leaving the map's rim fixed.
+priv fn sculpt(mut points: [raylib.Vector3], center: raylib.Vector3, amount: f32) {
+    for i in 65..points.len() - 65 {
+        if i % 65 == 0 || i % 65 == 64 { continue }
+        let p = points[i]
+        let delta = amount * falloff(p.x - center.x, p.z - center.z, 1.4)
+        points[i].y = std.num.clamp(p.y + delta, 0.0, 3.5)
+    }
+}
+
+/// Draws a textured relief map and the brush cursor over the nearest visible triangle.
+priv fn draw(frame: raylib.Frame, terrain: raylib.GpuMesh, ramp: raylib.Texture, hit: Option<raylib.RayHit>)
+    needs { raylib.Graphics, raylib.CameraMath, raylib.Diagnostics }
+    fails { raylib.Camera3D.Error, raylib.Mesh.Error, raylib.Frame.TextError, std.Malformed } {
+    frame.clear(INK)
+    frame.with_clip(PANEL) { panel =>
+        panel.draw_vertical_gradient(32, 80, 832, 372, raylib.Color { r: 42, g: 63, b: 101 },
+                                     raylib.Color { r: 26, g: 37, b: 60 })
+        let grid = raylib.Color { r: 141, g: 194, b: 255, a: 22 }
+        for col in 1i32..26 { panel.draw_rectangle_at(32 + col * 32, 80, 1, 372, grid) }
+        for row in 1i32..12 { panel.draw_rectangle_at(32, 80 + row * 32, 832, 1, grid) }
+        panel.with_3d(CAMERA) { scene =>
+            scene.draw_cube(raylib.Vector3 { y: -0.22 }, raylib.Vector3 { x: 12.8, y: 0.42, z: 9.6 },
+                            raylib.Color { r: 23, g: 74, b: 129 })
+            scene.draw_textured_mesh(terrain, raylib.Matrix.identity(), ramp, raylib.WHITE)?
+        }?
+    }?
+    frame.draw_text("Mesh Lab", 32, 22, 36, raylib.WHITE)?
+    frame.draw_text("${terrain.mesh().triangle_count()} triangles", 287, 30, 20, FAINT)?
+    frame.draw_text("Elevation", 604, 30, 20, MINT)?
+    if hit is .Some(contact) {
+        let p = CAMERA.world_to_screen(contact.point, raylib.Size { width: 896, height: 544 })?
+        let arc = raylib.Arc { start_angle: 0.0, end_angle: 360.0 }
+        frame.draw_ring(p, 11.0, 17.0, arc, INK)
+        frame.draw_ring(p, 12.5, 15.5, arc, raylib.WHITE)
+        frame.draw_circle(p, 4.0, INK)
+        frame.draw_circle(p, 2.5, raylib.WHITE)
+        frame.draw_text("${(contact.point.y * 100.0 + 0.5).to_i32()} m", 769, 30, 20, raylib.WHITE)?
+    } else { frame.draw_text("--", 769, 30, 20, FAINT)? }
+    frame.draw_text("Left drag   Raise", 32, 484, 20, PEACH)?
+    frame.draw_text("Right drag   Lower", 339, 484, 20, MINT)?
+    frame.draw_text("R   Reset", 764, 484, 20, raylib.WHITE)?
+}
+
+/// Sculpts a shared-vertex plane. Picking always reads the current device mesh's CPU mirror.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.ScreenshotError, raylib.Frame.TextError,
+                      raylib.Camera3D.Error, raylib.Mesh.Error, raylib.Texture.Error, raylib.Image.Error,
+                      raylib.Color.Error, std.Malformed } {
+    provide { raylib.Desktop } {
+        let window = raylib.Window.open(896, 544, "raylib • mesh lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let image = palette()?
+        let ramp = window.textures.take_image(move image)?
+        defer raylib.Texture.close(move ramp)
+        ramp.set_wrap(.Clamp)?
+        let plane = raylib.Mesh.plane(12.8, 9.6, 64, 48)?
+        let terrain = window.textures.take_mesh(move plane, .Dynamic)?
+        defer raylib.GpuMesh.close(move terrain)
+        let points = Vec.filled(65 * 49, raylib.Vector3 {})
+        let uv = Vec.filled(points.len(), raylib.Vector2 { x: 0.0, y: 0.0 })
+        reset(mut points)
+        refresh(mut terrain, points, mut uv)?
+        while !window.should_close() {
+            let ray = window.screen_to_world_ray(CAMERA, window.mouse_position())?
+            let hit = ray.hit_mesh(terrain.mesh(), raylib.Matrix.identity())
+            let changed = window.is_key_pressed(.R)
+            if changed {
+                reset(mut points)
+            } else if hit is .Some(contact) {
+                let left = window.is_mouse_button_down(.Left)
+                let right = window.is_mouse_button_down(.Right)
+                if left != right {
+                    let speed = if left { 2.2f32 } else { -2.2f32 }
+                    sculpt(mut points, contact.point, speed * std.num.min(0.05, window.frame_time()))
+                    changed = true
+                }
+            }
+            if changed {
+                refresh(mut terrain, points, mut uv)?
+                hit = ray.hit_mesh(terrain.mesh(), raylib.Matrix.identity())
+            }
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            draw(frame, terrain, ramp, hit)?
+        }
+    }
+}

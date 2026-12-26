@@ -1,0 +1,139 @@
+namespace examples.shader_lab
+
+priv const INK: raylib.Color = raylib.Color { r: 16, g: 22, b: 39 }
+priv const MINT: raylib.Color = raylib.Color { r: 96, g: 239, b: 209 }
+priv const FAINT: raylib.Color = raylib.Color { r: 161, g: 184, b: 217 }
+priv const PEACH: raylib.Color = raylib.Color { r: 255, g: 156, b: 115 }
+priv const SUN: raylib.Color = raylib.Color { r: 255, g: 239, b: 159 }
+priv const PINK: raylib.Color = raylib.Color { r: 255, g: 110, b: 163 }
+
+/// Draws a row of buildings, keeping the center open for the setting sun.
+priv fn skyline(frame: raylib.Frame, distant: bool) needs { raylib.Graphics } {
+    let step = if distant { 26i32 } else { 32i32 }
+    for i in 0i32..(832 / step) {
+        let x = step * i
+        let distance = (x + step / 2 - 416).abs()
+        let height = 22 + (i * 47 + i * i * 17) % 57 + distance / 6
+        let top = 248 - height - if distant { 25 } else { 0 }
+        let base = if distant { raylib.Color { r: 121, g: 67, b: 138 } } else { INK }
+        let accent = if i % 3 == 1 { PINK } else { PEACH }
+        frame.draw_rectangle_at(x, top, step, 248 - top, base)
+        if i % 4 == 0 {
+            frame.draw_rectangle_at(x + 6, top - 10, step - 12, 10, base)
+            frame.draw_rectangle_at(x + 9, top - 36, 2, 30, base)
+            frame.draw_circle_at(x + 10, top - 36, 2.0, SUN)
+        }
+        if distant { continue }
+        frame.draw_rectangle_at(x, top, 4, height, raylib.Color { r: 46, g: 42, b: 90 })
+        if i % 3 == 1 { frame.draw_rectangle_at(x + 4, top + 2, 26, 2, PINK) }
+        for row in 0i32..((height - 6) / 9) {
+            for col in 0i32..3 {
+                let lit = (row * 19 + i * 23 + col * 7 + i * row * col) % 13
+                if lit < 5 {
+                    frame.draw_rectangle_at(x + 8 + 7 * col, top + 7 + 9 * row, 4, 5, if lit == 0 { SUN } else { accent })
+                }
+            }
+        }
+    }
+}
+
+/// Builds a sunset once. The shader samples the skyline again below the waterline.
+priv fn scene(frame: raylib.Frame) needs { raylib.Graphics } {
+    let dusk = raylib.Color { r: 64, g: 43, b: 120 }
+    frame.clear(INK)
+    frame.draw_vertical_gradient(0, 0, 832, 146, dusk, PINK)
+    frame.draw_vertical_gradient(0, 146, 832, 102, PINK, SUN)
+    for i in 0i32..87 {
+        let x = (i * 353 + 201) % 832
+        let y = (i * i * 17 + i * 13 + 7) % 109
+        frame.draw_rectangle_at(x, y, 2, 2, SUN)
+        if i % 13 == 0 {
+            frame.draw_rectangle_at(x - 3, y, 8, 2, SUN)
+            frame.draw_rectangle_at(x, y - 3, 2, 8, SUN)
+        }
+    }
+    frame.with_blend(.Additive) { glow =>
+        glow.draw_circle_gradient(raylib.Vector2 { x: 416.0, y: 146.0 }, 216.0,
+                                  raylib.Color { r: 255, g: 128, b: 70, a: 190 }, raylib.BLANK)
+    }
+    frame.draw_circle_at(416, 146, 102.0, SUN)
+    for i in 0i32..7 {
+        frame.draw_rectangle_at(314, 141 + i * 14, 204, 2 + i, PEACH)
+    }
+    skyline(frame, true)
+    skyline(frame, false)
+    frame.draw_rectangle_at(0, 244, 832, 4, INK)
+    frame.draw_rectangle_at(0, 247, 832, 1, PEACH)
+}
+
+/// Draws the movable comparison handle and controls outside the post-processing pass.
+priv fn controls(frame: raylib.Frame, effect: i32, divider: i32, paused: bool)
+    needs { raylib.Graphics, raylib.Diagnostics } fails { raylib.Frame.TextError, std.Malformed } {
+    frame.draw_text("Shader Lab", 32, 22, 36, raylib.WHITE)?
+    let labels = ["1  Night", "2  Pixel", "3  Wave", "4  Edges"]
+    for i in 0..4 {
+        let x = 308 + i.to_i32() * 140
+        let active = effect == i.to_i32()
+        if active {
+            let box = raylib.Rectangle { x: x.to_f32(), y: 21.0, width: 136.0, height: 38.0 }
+            frame.draw_rounded_rectangle(box, 1.0, 8, MINT)
+        }
+        let width = frame.measure_text(labels[i], 20)?.x.to_i32()
+        frame.draw_text(labels[i], x + (136 - width) / 2, 30, 20, if active { INK } else { FAINT })?
+    }
+    let x = divider + 32
+    frame.draw_rectangle_at(x - 1, 80, 2, 360, raylib.WHITE)
+    frame.draw_circle_at(x, 260, 17.0, raylib.WHITE)
+    frame.draw_circle_at(x, 260, 15.0, INK)
+    frame.draw_text("<>", x - 10, 250, 20, raylib.WHITE)?
+    frame.draw_text("Drag   Compare", 32, 480, 20, PEACH)?
+    frame.draw_text("1 - 4   Effect", 276, 480, 20, MINT)?
+    frame.draw_text(if paused { "Space   Resume" } else { "Space   Pause" }, 508, 480, 20, raylib.GOLD)?
+    frame.draw_text("R   Reset", 768, 480, 20, raylib.WHITE)?
+}
+
+/// Runs four fragment effects against the same render texture. Start from the repository root.
+pub fn main() fails { raylib.Window.OpenError, raylib.Frame.ScreenshotError, raylib.Frame.TextError,
+                      raylib.Texture.Error, raylib.Shader.Error, std.Malformed, std.sys.IoError } {
+    provide { raylib.Desktop, std.sys.Host } {
+        let window = raylib.Window.open(896, 544, "raylib • shader lab")?
+        defer raylib.Window.close(move window)
+        window.set_target_fps(60)
+        let shader = window.textures.load_shader("", "examples/assets/skyline.fs")?
+        defer raylib.Shader.close(move shader)
+        let mode = shader.uniform("effect")?
+        let split = shader.uniform("divider")?
+        let clock = shader.uniform("seconds")?
+        let target = window.textures.render_texture(832, 360)?
+        defer raylib.RenderTexture.close(move target)
+        let first = true
+        let effect = 0i32
+        let divider = 416i32
+        let paused = false
+        let seconds = 0.0f32
+        while !window.should_close() {
+            if window.is_key_pressed(.One) { effect = 0 }
+            if window.is_key_pressed(.Two) { effect = 1 }
+            if window.is_key_pressed(.Three) { effect = 2 }
+            if window.is_key_pressed(.Four) { effect = 3 }
+            if window.is_key_pressed(.Space) { paused = !paused }
+            if !paused { seconds += window.frame_time() }
+            if window.is_mouse_button_down(.Left) {
+                divider = std.num.clamp(window.mouse_position().x - 32.0, 0.0, 832.0).to_i32()
+            }
+            if window.is_key_pressed(.R) { effect = 0; divider = 416; paused = false; seconds = 0.0 }
+            let frame = window.begin_frame()
+            defer raylib.Frame.finish(move frame)?
+            if first {
+                frame.with_target(mut target) { layer => scene(layer) }
+                first = false
+            }
+            mode.set_int(effect)?
+            split.set_float(divider.to_f32())?
+            clock.set_float(seconds)?
+            frame.clear(INK)
+            frame.with_shader(shader) { post => post.draw_texture_at(target.texture(), 32, 80, raylib.WHITE) }
+            controls(frame, effect, divider, paused)?
+        }
+    }
+}
