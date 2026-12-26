@@ -6,7 +6,7 @@
 
 **Make 2D and 3D games in [Blood](https://blood-lang.org) with [raylib](https://www.raylib.com/).**
 
-[Get started](#get-started) · [Backends](#backends) · [Use in your project](#use-in-your-project) · [Collision Lab](#collision-lab) · [Camera Lab](#camera-lab) · [Spline Lab](#spline-lab) · [Color Lab](#color-lab) · [Image Lab](#image-lab) · [Sprite Lab](#sprite-lab) · [Font Lab](#font-lab) · [Window Lab](#window-lab) · [Gamepad Lab](#gamepad-lab) · [Audio Lab](#audio-lab) · [Shader Lab](#shader-lab) · [Picking Lab](#picking-lab) · [Mesh Lab](#mesh-lab) · [Material Lab](#material-lab) · [Model Lab](#model-lab) · [Animation Lab](#animation-lab) · [Replay Lab](#replay-lab) · [Examples](#examples) · [Your first window](#your-first-window) · [API reference](#api-reference)
+[Get started](#get-started) · [Backends](#backends) · [Use in your project](#use-in-your-project) · [Examples](#examples) · [Your first window](#your-first-window) · [API reference](#api-reference)
 
 </div>
 
@@ -71,31 +71,37 @@ LIBRARY_PATH="$PWD/.native" blood run game.main
 
 Replace `game.main` with your entry point. Set `LIBRARY_PATH` for each build or run that links the Git dependency.
 
-## Collision Lab
+## Examples
+
+Click a screenshot to open the source code. You can also [run the examples](#run-the-examples) or [render without a display](#render-without-a-display).
+
+[Collision Lab](#collision-lab) · [Camera Lab](#camera-lab) · [Spline Lab](#spline-lab) · [Color Lab](#color-lab) · [Image Lab](#image-lab) · [Sprite Lab](#sprite-lab) · [Font Lab](#font-lab) · [Window Lab](#window-lab) · [Gamepad Lab](#gamepad-lab) · [Audio Lab](#audio-lab) · [Shader Lab](#shader-lab) · [Picking Lab](#picking-lab) · [Mesh Lab](#mesh-lab) · [Material Lab](#material-lab) · [Model Lab](#model-lab) · [Animation Lab](#animation-lab) · [Replay Lab](#replay-lab)
+
+### Collision Lab
 
 Move the box with **WASD** or the **arrow keys**. The circle follows the mouse. Scroll to resize it and click to pin it in place. When the shapes touch, the circle turns coral.
 
 <a href="examples/collision_lab.blood"><img src="docs/assets/collision-lab.png" alt="Collision Lab showing a coral circle touching the corner of a blue rectangle. A white dot marks the closest point on the box." width="640"></a>
 
-## Camera Lab
+### Camera Lab
 
 Drag the map to pan. Scroll to zoom in on the station under your pointer. Hold **Q** or **E** to rotate the map, then press **R** to reset the view. The labels stay upright as the routes turn.
 
 <a href="examples/camera_lab.blood"><img src="docs/assets/camera-lab.png" alt="Camera Lab showing three colored transit routes meeting at Central, with station labels and a strip of controls below the map." width="640"></a>
 
-## Spline Lab
+### Spline Lab
 
 Drag the orange handles to reshape the curve. Press **1** through **5** to compare a straight line, a B-spline, a Catmull–Rom spline and two Bézier curves. Press **Space** to pause the gold marker or **R** to reset the handles.
 
 <a href="examples/spline_lab.blood"><img src="docs/assets/spline-lab.png" alt="Spline Lab showing a gold marker on a mint cubic Bézier curve. Dashed lines join four orange control points." width="640"></a>
 
-## Color Lab
+### Color Lab
 
 Drag in the color field to pick a shade or along the rainbow strip to change its hue. Press **1** for RGB565, **2** for RGBA4444 or **3** for grayscale. Compare the original and stored colors, then look for banding in the two ramps. Press **R** to reset.
 
 <a href="examples/color_lab.blood"><img src="docs/assets/color-lab.png" alt="Color Lab comparing a cyan swatch and gradient with their grayscale equivalents. A 256 by 256 grayscale image takes 64 KiB." width="640"></a>
 
-## Image Lab
+### Image Lab
 
 Draw a lighthouse at sunset without opening a window. [Image Lab](examples/image_lab.blood) flips a copy of the sky, shifts rows to make ripples and scales up the finished image with nearest-neighbor sampling.
 
@@ -106,31 +112,31 @@ make examples BACKEND=memory
 
 <a href="examples/image_lab.blood"><img src="docs/assets/image-lab.png" alt="A striped lighthouse above the water at sunset. The sun and purple hills are reflected in broken bands of light." width="640"></a>
 
-## Sprite Lab
+### Sprite Lab
 
 Watch the fox run through the forest. Press **Space** to pause or resume, or use the **left and right arrows** to step through the eight poses. Press **M** to mirror the fox and **F** to switch between point and bilinear filtering. The strip below shows the original sprite sheet.
 
 <a href="examples/sprite_lab.blood"><img src="docs/assets/sprite-lab.png" alt="A pixel-art fox running through a forest at dusk. A mint bar marks the current pose in the eight-frame sprite sheet below." width="640"></a>
 
-## Font Lab
+### Font Lab
 
 Press **Space** to switch between Café, Niño and Élan. Hold **Left** or **Right** to change the letter spacing, **Q** or **E** to rotate the word, and **R** to reset. The cards show each letter’s Unicode value in decimal and how far the pen moves before adding spacing.
 
 <a href="examples/font_lab.blood"><img src="docs/assets/font-lab.png" alt="Font Lab showing Café in mint, tilted above four cards with the letters, their codepoints and advances in pixels." width="640"></a>
 
-## Window Lab
+### Window Lab
 
 Resize the window to compare drawing coordinates with framebuffer pixels. Use the **arrow keys** to select a display, **F** to go fullscreen there or return to the window, and **C** to copy the selected display’s name, resolution and refresh rate.
 
 <a href="examples/window_lab.blood"><img src="docs/assets/window-lab.png" alt="Window Lab on Wayland. Two monitor previews show the selected 1280 by 800 display in mint and the other display in blue." width="640"></a>
 
-## Gamepad Lab
+### Gamepad Lab
 
 Press **1** through **4** to select a controller. Move the sticks, squeeze the triggers and press buttons to see them light up. No gamepad? Click, hold, drag or swipe with the mouse in the grid to try the gesture recognizer.
 
 <a href="examples/gamepad_lab.blood"><img src="docs/assets/gamepad-lab.png" alt="Gamepad Lab with a virtual controller in slot 2. The right trigger and three buttons are active. An orange line traces a mouse drag across the grid." width="640"></a>
 
-## Audio Lab
+### Audio Lab
 
 Press **Space** to play [the opening of Bach’s Prelude in C major, BWV 846](examples/assets/bach-bwv846.ogg). At 72 BPM the first three bars last exactly ten seconds. Bar four repeats the opening figure, so the music leads naturally back to the start.
 
@@ -142,43 +148,43 @@ Run without a file for the silent demo, or pass your own trusted audio file. Fil
 
 <a href="examples/audio_lab.blood"><img src="docs/assets/audio-lab.png" alt="Audio Lab showing a striped cassette, a playback timeline and stereo meters. The silent demo uses no speakers." width="640"></a>
 
-## Shader Lab
+### Shader Lab
 
 Drag the divider to compare a sunset with its [fragment shader](examples/assets/skyline.fs) on the right. Press **1–4** for Night, Pixel, Wave or Edges. **Space** pauses the water and **R** resets the view.
 
 <a href="examples/shader_lab.blood"><img src="docs/assets/shader-lab.png" alt="Shader Lab splits a skyline and its reflection between a pink sunset on the left and a blue night scene on the right." width="640"></a>
 
-## Picking Lab
+### Picking Lab
 
 Point at a building to see its name. Click to pin the selection, then hold **Q** or **E** to orbit the island. Press **P** to switch between orthographic and perspective views. Click again to release or press **R** to reset.
 
 <a href="examples/picking_lab.blood"><img src="docs/assets/picking-lab.png" alt="Picking Lab shows a striped lighthouse picked out by a white wireframe on an island with three cottages, pine trees and a pier." width="640"></a>
 
-## Mesh Lab
+### Mesh Lab
 
 Sculpt an island from a flat mesh. Drag with the **left mouse button** to raise the terrain or the **right mouse button** to lower it. The colored bands follow the elevation under the pointer. Press **R** to reset.
 
 <a href="examples/mesh_lab.blood"><img src="docs/assets/mesh-lab.png" alt="Mesh Lab shows a contour map of two snowcapped peaks, sandy shores and a channel. A ring marks the current brush position." width="640"></a>
 
-## Material Lab
+### Material Lab
 
 Drag the gold pin to move a ripple through 493 tiles. Press **1** for Tide or **2** for Ember, **Space** to pause and **R** to reset. All the tiles share one cube mesh. The two materials use the same shader and different color palettes.
 
 <a href="examples/material_lab.blood"><img src="docs/assets/material-lab.png" alt="Material Lab shows blue and turquoise columns rising in concentric waves around a gold pin." width="640"></a>
 
-## Model Lab
+### Model Lab
 
 Orbit the windmill with **Q** and **E**. Press **W** to see the triangles, **Space** to stop the sails and **R** to reset. The [hill and sails](examples/assets/windmill) are separate OBJ files, so the sails can turn without moving the tower.
 
 <a href="examples/model_lab.blood"><img src="docs/assets/model-lab.png" alt="Model Lab shows a cream windmill with a red roof, four striped sails, pine trees and a path across a grassy island." width="640"></a>
 
-## Animation Lab
+### Animation Lab
 
 Hold **A** or **D** to blend between the [koi’s](examples/assets/koi.glb) slow glide and quick dash. Press **B** to see the eight joints that bend its body and tail. **Space** pauses the clock so you can try different blends at the same instant. **R** resets the scene.
 
 <a href="examples/animation_lab.blood"><img src="docs/assets/animation-lab.png" alt="Animation Lab shows an orange and white koi in a pond, with eight joints marked along its spine." width="640"></a>
 
-## Replay Lab
+### Replay Lab
 
 Press **R** to start recording. Move the mouse to draw a ribbon and hold the left button to turn it coral. Press **R** again to stop, then **Space** to play or stop the recording. The lab records all supported input, including key presses, for up to 600 frames. Only the pointer drives the ribbon.
 
@@ -186,7 +192,7 @@ Press **S** to write `replay.rae` in the current directory, replacing any previo
 
 <a href="examples/replay_lab.blood"><img src="docs/assets/replay-lab.png" alt="Replay Lab traces a mint and coral figure eight with a pointer and shows the current frame on a timeline." width="640"></a>
 
-## Examples
+### Run the examples
 
 `make examples` builds Image Lab and all twenty windowed programs. Follow the links to read the source.
 
