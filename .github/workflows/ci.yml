@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["*.md", "docs/**"]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -22,7 +23,33 @@ env:
   BLOOD_NO_VERDICT_CACHE: '1'
 
 jobs:
+  changes:
+    name: Check changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      docs_only: ${{ steps.paths.outputs.docs_only }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: paths
+        name: Check the complete pull request against its base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+             git diff --quiet --no-renames "$BASE" HEAD -- . ':(exclude,glob)*.md' ':(exclude)docs/'; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'docs_only=false' >> "$GITHUB_OUTPUT"
+          fi
+
   contracts:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: Compatibility and ownership
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -39,6 +66,8 @@ jobs:
         run: make test-compiler
 
   backend:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: Build and test (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -74,6 +103,8 @@ jobs:
           sha256sum -c .github/framebuffer.sha256
 
   consumers:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: Workspace and locked Git consumers
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -88,18 +119,26 @@ jobs:
   required:
     name: CI passed
     if: always()
-    needs: [contracts, backend, consumers]
+    needs: [changes, contracts, backend, consumers]
     permissions: {}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require every job to succeed
+      - name: Require all checks unless the pull request only changes documentation
         env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           CONTRACTS: ${{ needs.contracts.result }}
           BACKENDS: ${{ needs.backend.result }}
           CONSUMERS: ${{ needs.consumers.result }}
         run: |
+          test "$CHANGES" = success
+          expected=success
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$DOCS_ONLY" = true ]; then
+            echo 'Documentation only; no builds or tests required.'
+            expected=skipped
+          fi
           echo "Contracts: $CONTRACTS; backends: $BACKENDS; consumers: $CONSUMERS"
-          test "$CONTRACTS" = success
-          test "$BACKENDS" = success
-          test "$CONSUMERS" = success
+          test "$CONTRACTS" = "$expected"
+          test "$BACKENDS" = "$expected"
+          test "$CONSUMERS" = "$expected"

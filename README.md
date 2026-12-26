@@ -655,6 +655,8 @@ In 0.23.0, file loaders require regular files and check read limits before alloc
 
 [CI](.github/workflows/ci.yml) builds each backend on Ubuntu 24.04, runs the tests in development and release, and checks the software framebuffer against a [reference digest](.github/framebuffer.sha256). Windowed examples are compiled, not run.
 
+Changes limited to top-level Markdown files and `docs/` skip builds and tests. Pull requests still report the required `CI passed` check. Manual runs and releases always run the full suite.
+
 Run the unit tests or the [asset stress test](stress/main.blood) without a display:
 
 ```sh
