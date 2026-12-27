@@ -13,8 +13,7 @@ static bool rlb_keep_samplers;
 #include "window.h"
 #include <errno.h>
 #include <stddef.h>
-#include <sys/syscall.h>
-#include <unistd.h>
+#include "platform.h"
 
 _Static_assert(RAYLIB_VERSION_MAJOR == 6 && RAYLIB_VERSION_MINOR == 2 &&
                RAYLIB_VERSION_PATCH == 0, "requires raylib 6.2");
@@ -146,13 +145,32 @@ void rlb_store_drop(Selection data, int status)
     drop_status = status;
 }
 
+#if defined(_GLFW_WIN32)
+#include "drops_win32.inc"
+#endif
+
+bool rlb_drive_paths(void)
+{
+#if defined(_WIN32)
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool rlb_drop_pending(void)
 {
+#if defined(_GLFW_WIN32)
+    collect_drop();
+#endif
     return drop_status || pending_drop.length;
 }
 
 int rlb_drop_size(void)
 {
+#if defined(_GLFW_WIN32)
+    collect_drop();
+#endif
     if (!drop_status) return (int)pending_drop.length;
     int status = drop_status;
     rlb_store_drop((Selection){0}, 0);
@@ -193,7 +211,7 @@ void rlb_close(void)
 
 static int open_target(int width, int height, const char *title, unsigned flags, int *code)
 {
-    if (syscall(SYS_gettid) != getpid()) return WRONG_THREAD;
+    if (!rlb_main_thread()) return WRONG_THREAD;
     if (IsWindowReady()) return ALREADY_OPEN;
     // raylib 6.2 passes a null path to printf if getcwd fails.
     if (!GetWorkingDirectory()) {

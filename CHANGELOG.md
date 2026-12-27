@@ -5,6 +5,8 @@
 - Use [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) for both the bindings and your application. Run `blood toolchain use 0.0.25` in your application workspace. The [raylib 6.2 source and compatibility patches](native/compat/6.2/README.md) are unchanged.
 - The compiler now checks which fields a `mut` call actually writes. Window and input changes still require finishing the current frame first, even when all the state changes happen in native code. Textures can still stay live across frames.
 - RC2 applications need no wrapper API changes. The [declaration baseline](api/raylib.txt) records the private frame slot that replaces the unused counters.
+- Added experimental [Windows support](README.md#windows-experimental) for `x86_64-pc-windows-msvc`, with `win32` and `memory` backends.
+- Added `Window.Backend.Win32`. An exhaustive `match` on `Window.Backend` needs a new arm.
 
 ## 1.0.0-rc.2 — release candidate
 

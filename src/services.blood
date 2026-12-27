@@ -109,6 +109,8 @@ pub extern service Input {
     priv fn restore(saved: NativeInputState) = "rlb_input_restore";
     /// Checks for an undelivered desktop URI list or failure.
     priv fn drop_pending() -> bool = "rlb_drop_pending";
+    /// Reports whether dropped file URIs name Windows drive paths.
+    priv fn drive_paths() -> bool = "rlb_drive_paths";
     /// Returns the transfer size or consumes an error.
     priv fn drop_size() -> i32 = "rlb_drop_size";
     /// Copies the latest drop before releasing native storage.

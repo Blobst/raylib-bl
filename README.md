@@ -43,6 +43,30 @@ With `BACKEND=desktop`, GLFW chooses the display protocol when you open the wind
 
 For your own program, run `make native BACKEND=wayland`, for example, before `blood build` or `blood run`. You can switch backends without cleaning. A plain `make native` selects X11 again.
 
+### Windows (experimental)
+
+Windows builds target `x86_64-pc-windows-msvc` and offer two backends: `win32` (a window, the default) and `memory`. You need:
+
+- [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) for Windows, installed from its zip archive. Blood's Windows support is itself experimental.
+- Visual Studio Build Tools with the C++ desktop workload and a Windows SDK.
+- Clang 16 or newer, `lld-link` and `llvm-ar`.
+- GNU Make, Git, tar and coreutils. In an MSYS2 UCRT64 shell: `pacman -S make git tar coreutils mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-llvm`.
+
+```sh
+git clone --branch 6.2 --depth 1 https://github.com/raysan5/raylib.git ../raylib
+make examples
+./.native/collision-lab.exe
+```
+
+The Makefile runs `clang --target=x86_64-pc-windows-msvc` and writes `.native/raylib_bl.lib`. Set `CC` to use another compiler.
+
+Differences from Linux:
+
+- Dropped files arrive as UTF-8 paths with forward slashes. Drops from network shares are rejected.
+- Clipboard images are read only from programs that publish the `PNG` clipboard format.
+- `make stress`, `make bench` and `make check-api` run on Linux only.
+- Locked Git dependencies haven't been tried on Windows. Use a workspace.
+
 ## Use in your project
 
 The Blood package is called `raylib`. Run `blood --version` in your application to check that it uses 0.0.25. To pin it there, run `blood toolchain use 0.0.25` from your application root. The native archive is built from source, not shipped in Git. Use the same revision for the Blood package and the C code.
