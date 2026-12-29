@@ -124,7 +124,7 @@ export PATH := $(PATH):$(HOME)/.blood/bin
 .PHONY: all native check check-api update-api check-patches test test-compiler test-consumers release-preview stress examples bench clean test-windows
 all: check test examples
 native: $(BUILD)/$(LIBRARY)
-	@ln -f $< .native/$(LIBRARY)
+	@rm -f .native/$(LIBRARY) && cp $< .native/$(LIBRARY)
 
 $(PRISTINE)/.extracted:
 	@mkdir -p .native/upstream
