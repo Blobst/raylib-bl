@@ -58,13 +58,17 @@ make examples
 ./.native/collision-lab.exe
 ```
 
-The Makefile runs `clang --target=x86_64-pc-windows-msvc` and writes `.native/raylib_bl.lib`. Set `CC` to use another compiler.
+The Makefile runs `clang --target=x86_64-pc-windows-msvc` and writes `.native/raylib_bl.lib`. To use another compiler, pass `CC` on the `make` command line.
+
+`make test` runs the Blood tests. `make test-windows` and `make test-windows BACKEND=memory` check the Windows C code. The first one opens a window and replaces your clipboard.
 
 Differences from Linux:
 
-- Dropped files arrive as UTF-8 paths with forward slashes. Drops from network shares are rejected.
+- Dropped files arrive as UTF-8 paths with forward slashes. A drop is rejected if any path lacks a drive letter, including `\\server` and `\\localhost` shares. Mapped drive letters are accepted.
+- Controller mappings may name `platform:Windows`, not `platform:Linux`.
+- Clipboard text that isn't valid UTF-16 fails with `Clipboard.Error.Transfer`.
 - Clipboard images are read only from programs that publish the `PNG` clipboard format.
-- `make stress`, `make bench` and `make check-api` run on Linux only.
+- `make stress`, `make bench`, `make check-api`, `make update-api`, `make test-consumers` and `make release-preview` run on Linux only.
 - Locked Git dependencies haven't been tried on Windows. Use a workspace.
 
 ## Use in your project
@@ -348,7 +352,7 @@ A [monitor](src/monitor.blood) is a snapshot. Ask for the current index again af
 
 ### File drops
 
-Call [`window.take_dropped_files()?`](src/drops.blood) before drawing to take the latest drop on X11 or Wayland. It returns an empty vector if nothing is waiting. Another drop replaces an unread one. `window.has_dropped_files()` checks for a pending batch or error without consuming it.
+Call [`window.take_dropped_files()?`](src/drops.blood) before drawing to take the latest drop. It returns an empty vector if nothing is waiting. Another drop replaces an unread one. `window.has_dropped_files()` checks for a pending batch or error without consuming it.
 
 You get owned `std.path.OsPath` values, not open files. They preserve Linux filenames that aren’t UTF-8. Use `path.to_str()` when a loader requires text. Only open files you trust. The entire drop fails with `Window.DropError` if any entry is malformed or points to a remote host. A drop can contain up to 16,384 paths in 16 MiB. A Wayland transfer can hold up the event poll for up to one second.
 

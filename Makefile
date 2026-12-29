@@ -32,6 +32,11 @@ ifneq ($(origin AR),command line)
 AR := llvm-ar
 endif
 BENCH_CC ?= $(CC)
+NM ?= llvm-nm
+UNSUPPORTED := $(filter check-api update-api stress bench test-consumers release-preview,$(MAKECMDGOALS))
+ifneq ($(UNSUPPORTED),)
+$(error Not supported on Windows: $(UNSUPPORTED). Run it on Linux)
+endif
 EXE := .exe
 LIBRARY := raylib_bl.lib
 else
@@ -62,6 +67,10 @@ endif
 ifeq ($(BACKEND),memory)
 CPPFLAGS += -DPLATFORM_MEMORY -DGRAPHICS_API_OPENGL_SOFTWARE -DRLSW_FRAMEBUFFER_OUTPUT_BGRA=0 \
             -DSUPPORT_CUSTOM_FRAME_CONTROL=1 -DSUPPORT_SCREEN_CAPTURE=0
+ifeq ($(OS),Windows_NT)
+# The memory platform never calls timeEndPeriod, so don't let raylib call timeBeginPeriod.
+CPPFLAGS += -DSUPPORT_WINMM_HIGHRES_TIMER=0
+endif
 else
 MODULES += rglfw.o
 CPPFLAGS += -I$(SRC)/external/glfw/include -DPLATFORM_DESKTOP -DGRAPHICS_API_OPENGL_33
@@ -112,7 +121,7 @@ endif
 BENCH_LIBS := $(BENCH_EXTRA) $(BUILD)/libraylib_bl.a -lm -ldl -lpthread
 export PATH := $(PATH):$(HOME)/.blood/bin
 
-.PHONY: all native check check-api update-api check-patches test test-compiler test-consumers release-preview stress examples bench clean
+.PHONY: all native check check-api update-api check-patches test test-compiler test-consumers release-preview stress examples bench clean test-windows
 all: check test examples
 native: $(BUILD)/$(LIBRARY)
 	@ln -f $< .native/$(LIBRARY)
@@ -203,6 +212,18 @@ test-consumers:
 	blood run tools.main -- consumers "$(RAYLIB_REPO)"
 release-preview: check-api
 	blood run tools.main -- release "$(RAYLIB_REPO)"
+test-windows: native
+ifneq ($(OS),Windows_NT)
+	@echo 'test-windows runs on Windows only.' >&2; exit 1
+else
+	$(CC) $(CPPFLAGS) -I$(NATIVE_DIR) $(CFLAGS) tests/windows/native.c $(BUILD)/$(LIBRARY) \
+		-lopengl32 -lgdi32 -luser32 -lshell32 -lwinmm -o .native/windows-tests$(EXE)
+	./.native/windows-tests$(EXE)
+ifeq ($(BACKEND),memory)
+	@symbols=$$($(NM) -u $(BUILD)/bridge.o) || exit 1; \
+	case "$$symbols" in *timeBeginPeriod*) echo 'The memory backend raises the timer resolution.' >&2; exit 1;; esac
+endif
+endif
 .native/stress-limits: stress/limits.c
 	@mkdir -p $(@D)
 	$(CC) -std=c11 $< -o $@
