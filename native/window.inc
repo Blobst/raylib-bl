@@ -209,7 +209,7 @@ int rlb_window_resize(int kind, int width, int height)
     if (kind == SET_SIZE && (IsWindowMaximized() || IsWindowMinimized())) return WIN_STATE;
     glfw_code = 0;
     Size before = CORE.Window.screen, min = CORE.Window.screenMin, max = CORE.Window.screenMax;
-    if (width && height && IsWindowState(FLAG_WINDOW_HIGHDPI) && !is_wayland()) {
+    if (width && height && IsWindowState(FLAG_WINDOW_HIGHDPI) && (is_x11() || is_win32())) {
         Vector2 scale = GetWindowScaleDPI();
         float w = roundf(width * scale.x), h = roundf(height * scale.y);
         if (!(w >= 1 && h >= 1 && w <= 65535 && h <= 65535)) return WIN_RANGE;
